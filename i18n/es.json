@@ -99,5 +99,20 @@
   "help.agents": "Abrir con otro agente",
   "agents.title": "¿Con qué agente abrir %1?",
   "agents.default": "Agente predeterminado",
-  "agents.none": "No hay agentes instalados"
+  "agents.none": "No hay agentes instalados",
+  "action.temp": "temporal",
+  "help.temp": "Proyecto temporal (se borra solo)",
+  "action.keep": "conservar",
+  "help.keep": "Conservar un proyecto temporal",
+  "new.tempTitle": "Proyecto temporal…",
+  "temp.title": "Borrarlo después de…",
+  "temp.default": "Predeterminado",
+  "temp.left": "caduca en %1",
+  "temp.due": "caducado",
+  "ttl.m": "%1 min",
+  "ttl.h": "%1 h",
+  "ttl.d": "%1 d",
+  "ttl.w": "%1 sem",
+  "notify.expired": "%1 caducó y se movió a la papelera",
+  "notify.expiredDeleted": "%1 caducó y se borró"
 }

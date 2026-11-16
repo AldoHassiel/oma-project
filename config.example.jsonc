@@ -65,6 +65,10 @@
   // New projects (the "n" key): where they go, and your own templates. A template
   // is a "command", a "skeleton" folder to copy, or both. See CONFIG.md.
   // "newProject": { "dir": "", "git": true },
+
+  // Temporary projects (the "N" key) remove themselves: how long they last
+  // (m, h, d, w), the times offered, and whether to ask at all.
+  // "tempProject": { "ttl": "24h", "options": ["1h", "6h", "24h", "3d", "7d"], "ask": true },
   // "templates": {
   //   "godot": null,
   //   "starter": { "name": "My starter", "icon": "f0708", "command": "git clone --depth 1 https://github.com/you/starter \"$OMA_NEW_NAME\"", "terminal": true, "then": "editor" },

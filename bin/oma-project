@@ -6,6 +6,10 @@
 #   oma-project list                  List projects (name, icon, technology, path)
 #   oma-project run <action> <path> [arg]
 #                                     Run an action on a project
+#   oma-project create <template> <name> [--ttl=24h] [id=value...]
+#                                     Create a project; --ttl makes it temporary
+#   oma-project keep <path>           Keep a temporary project for good
+#   oma-project purge                 Remove the temporary projects that expired
 #   oma-project config [edit|path|show|defaults]
 #                                     Edit or inspect your settings
 #   oma-project setup                 Bind the launch key in Hyprland
@@ -30,6 +34,7 @@ config_file=$config_dir/config.jsonc
 cache_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/tech.tsv
 path_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/path
 pins_file=${XDG_STATE_HOME:-$HOME/.local/state}/$NAME/pins
+temps_file=${XDG_STATE_HOME:-$HOME/.local/state}/$NAME/temps
 plugins_dir=$config_home/omarchy/plugins
 hypr_dir=$config_home/hypr
 hypr_file=$hypr_dir/$NAME.lua
@@ -138,7 +143,7 @@ resolve() {
     --argjson user "$1" --arg envlang "$(env_lang)" -f "$repo/lib/resolve.jq" "${catalogs[@]}"
 }
 
-resolved="" spec="" launch_key="" new_dir="" template_programs="" config_error=0
+resolved="" spec="" launch_key="" new_dir="" template_programs="" temp_ttl=24h config_error=0
 project_dirs=() ignore=() ide_rows=() agent_rows=()
 rule_icon=() rule_name=() rule_files=() rule_contains=() rule_in=()
 declare -A fallback=()
@@ -172,6 +177,7 @@ load_config() {
     K) launch_key=$a ;;
     N) new_dir=${a/#\~/$HOME} ;;
     Q) template_programs=$a ;;
+    T) temp_ttl=$a ;;
     esac
   done <<<"$spec"
 
@@ -394,6 +400,105 @@ unpin() {
   write_pins "$out"
 }
 
+# --- Temporary projects -----------------------------------------------------
+
+# A temporary project is an ordinary one with a date after which it is removed.
+# The file holds one per line: when it expires (seconds since 1970), a tab, and
+# its path. Expired ones are removed when the launcher opens and by a timer set
+# when they are created, whichever comes first.
+
+# "90m", "24h", "3d" or "1w" as seconds. Fails for anything else.
+ttl_seconds() {
+  [[ ${1:-} =~ ^([0-9]{1,6})([mhdw])$ ]] || return 1
+  local n=$((10#${BASH_REMATCH[1]}))
+  ((n > 0)) || return 1
+  case ${BASH_REMATCH[2]} in
+  m) echo $((n * 60)) ;;
+  h) echo $((n * 3600)) ;;
+  d) echo $((n * 86400)) ;;
+  w) echo $((n * 604800)) ;;
+  esac
+}
+
+write_temps() {
+  mkdir -p -- "${temps_file%/*}"
+  printf '%s' "$1" >"$temps_file.$$" && mv -f -- "$temps_file.$$" "$temps_file"
+}
+
+# untemp <path>: the project stays; it just no longer expires.
+untemp() {
+  local path=$1 due line out="" found=0
+  [[ -r $temps_file ]] || return 0
+  while IFS=$'\t' read -r due line; do
+    if [[ $line == "$path" ]]; then found=1; else out+=$due$'\t'$line$'\n'; fi
+  done <"$temps_file"
+  ((found)) && write_temps "$out"
+  return 0
+}
+
+# temp_add <path> <seconds>: the project expires that long from now.
+temp_add() {
+  local path=$1 seconds=$2 now
+  printf -v now '%(%s)T' -1
+  untemp "$path"
+  mkdir -p -- "${temps_file%/*}"
+  printf '%s\t%s\n' "$((now + seconds))" "$path" >>"$temps_file"
+  # Removed on time even if the launcher is not opened again. The timer does
+  # not outlive the session, which is what the check on opening is for.
+  if command -v systemd-run >/dev/null; then
+    systemd-run --user --quiet --collect --on-active="$((seconds + 5))s" \
+      --timer-property=AccuracySec=1min -- "$self" purge >/dev/null 2>&1 || true
+  fi
+}
+
+# Whether a folder sits directly inside one of the projects folders. Nothing
+# outside them is ever removed.
+in_projects_folder() {
+  local path=$1 parent root
+  [[ -d $path && $path == */* ]] || return 1
+  parent=$(cd -- "${path%/*}" 2>/dev/null && pwd -P) || return 1
+  for root in "${project_dirs[@]}"; do
+    [[ -d $root && $(cd -- "$root" && pwd -P) == "$parent" ]] && return 0
+  done
+  return 1
+}
+
+# remove_project <path>: to the trash, or for good when the config says so.
+# Never falls back to removing for good when the trash was asked for.
+remove_project() {
+  local path=$1
+  if [[ $(jq -r .trash <<<"$resolved") == true ]]; then
+    command -v gio >/dev/null && (cd / && gio trash -- "$path" 2>/dev/null)
+  else
+    (cd / && rm -rf -- "$path")
+  fi
+}
+
+# Removes the temporary projects whose time is up. One that cannot be removed
+# stays on the list, to be tried again.
+purge_temps() {
+  [[ -s $temps_file ]] || return 0
+  local due path now out="" changed=0 name
+  printf -v now '%(%s)T' -1
+  while IFS=$'\t' read -r due path; do
+    [[ $due =~ ^[0-9]+$ && -n $path && -d $path ]] || { changed=1; continue; }
+    if ((due <= now)) && in_projects_folder "$path" && remove_project "$path"; then
+      changed=1
+      name=${path##*/}
+      unpin "$path"
+      if [[ $(jq -r .trash <<<"$resolved") == true ]]; then
+        notify "$(t notify.expired "$name")"
+      else
+        notify "$(t notify.expiredDeleted "$name")"
+      fi
+    else
+      out+=$due$'\t'$path$'\n'
+    fi
+  done <"$temps_file"
+  ((changed)) && write_temps "$out"
+  return 0
+}
+
 # The coding agents that are installed, with Omarchy's default one marked.
 list_agents() {
   local default row cmd
@@ -463,31 +568,21 @@ tui_editor() {
 # project's name was typed out. Checked again here, along with the folder being
 # a project of one of the projects folders, before anything is removed.
 delete_project() {
-  local path=$1 typed=$2 name=${1##*/} parent root ok=0 trash
+  local path=$1 typed=$2 name=${1##*/}
   [[ -n $typed && $typed == "$name" ]] || die "delete: the name does not match"
-  parent=$(cd -- "${path%/*}" && pwd -P)
-  for root in "${project_dirs[@]}"; do
-    [[ -d $root && $(cd -- "$root" && pwd -P) == "$parent" ]] && ok=1
-  done
-  ((ok)) || die "delete: $path is not in a projects folder"
-  cd /
+  in_projects_folder "$path" || die "delete: $path is not in a projects folder"
 
-  trash=$(jq -r .trash <<<"$resolved")
-  if [[ $trash == true ]]; then
-    # Never fall back to removing for good when the trash was asked for.
-    if command -v gio >/dev/null && gio trash -- "$path" 2>/dev/null; then
-      notify "$(t notify.trashed "$name")"
-    else
-      notify "$(t notify.deleteFailed "$name")"
-      exit 1
-    fi
-  elif rm -rf -- "$path"; then
-    notify "$(t notify.deleted "$name")"
-  else
+  if ! remove_project "$path"; then
     notify "$(t notify.deleteFailed "$name")"
     exit 1
   fi
+  if [[ $(jq -r .trash <<<"$resolved") == true ]]; then
+    notify "$(t notify.trashed "$name")"
+  else
+    notify "$(t notify.deleted "$name")"
+  fi
   unpin "$path"
+  untemp "$path"
   exit 0
 }
 
@@ -575,10 +670,21 @@ missing_programs() {
 # command to `_scaffold`, inside a terminal when the template asks for one.
 cmd_create() {
   local id=${1:-} name=${2:-} fields command path="" skeleton_dir="" file
-  local ask_name terminal then_action skeleton git
-  local -a answers=() scaffold_env
+  local ask_name terminal then_action skeleton git arg ttl=""
+  local -a answers=() scaffold_env given=()
   shift 2 2>/dev/null || shift $#
   load_config
+
+  # --ttl[=24h] makes the project a temporary one. A time that is not a
+  # duration falls back to the config's, so the project still expires.
+  for arg in "$@"; do
+    case $arg in
+    --ttl) ttl=$(ttl_seconds "$temp_ttl" || echo 86400) ;;
+    --ttl=*) ttl=$(ttl_seconds "${arg#--ttl=}" || ttl_seconds "$temp_ttl" || echo 86400) ;;
+    *) given+=("$arg") ;;
+    esac
+  done
+  set -- "${given[@]}"
 
   # Only the template's own questions, answered with one of their options.
   fields=$(jq -r --arg id "$id" '
@@ -634,7 +740,7 @@ cmd_create() {
   # included, so everything `_scaffold` needs travels on its command line.
   scaffold_env=(env "PATH=$PATH" "OMA_NEW_NAME=$name" "OMA_NEW_PATH=$path" "OMA_NEW_DIR=$new_dir"
     "OMA_NEW_COMMAND=$command" "OMA_NEW_THEN=$then_action" "OMA_NEW_GIT=$git" "OMA_NEW_TERMINAL=$terminal"
-    "OMA_NEW_FAILED=$(t new.failed)" "${answers[@]}")
+    "OMA_NEW_FAILED=$(t new.failed)" "OMA_NEW_TTL=$ttl" "${answers[@]}")
 
   if [[ $terminal == true ]]; then
     exec setsid uwsm-app -- xdg-terminal-exec --dir="$new_dir" --app-id="org.omarchy.$NAME" \
@@ -663,6 +769,8 @@ cmd_scaffold() {
     exit "$rc"
   fi
   [[ -n $path && -d $path ]] || exit 0
+
+  [[ ${OMA_NEW_TTL:-} =~ ^[0-9]+$ ]] && temp_add "$path" "$OMA_NEW_TTL"
 
   if [[ $OMA_NEW_GIT == true ]] && command -v git >/dev/null &&
     ! git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -837,7 +945,7 @@ cmd_config() {
   defaults) cat -- "$repo/defaults.json" ;;
   show)
     load_config
-    jq '{ language: .lang, startMode, shortcutModifier, projectDirs, newProjectDir: .newDir, launchKey, appearance, keys, actions, ides, agents, templates }' <<<"$resolved"
+    jq '{ language: .lang, startMode, shortcutModifier, projectDirs, newProjectDir: .newDir, temp, launchKey, appearance, keys, actions, ides, agents, templates }' <<<"$resolved"
     ;;
   edit)
     if [[ ! -e $config_file ]]; then
@@ -934,6 +1042,7 @@ cmd_open() {
   load_config
   sync_hypr_file
 
+  purge_temps
   projects=$(list_projects)
   if [[ -z $projects ]]; then
     # Nothing to list yet: offer to create the first project instead.
@@ -962,8 +1071,12 @@ cmd_open() {
     --arg newDir "$new_dir" \
     --arg roots "$roots" \
     --arg pins "$([[ -r $pins_file ]] && cat -- "$pins_file" || true)" \
+    --arg temps "$([[ -r $temps_file ]] && cat -- "$temps_file" || true)" \
     '($pins | split("\n") | map(select(length > 0))) as $pinned
+    | ($temps | split("\n") | map(select(length > 0) | split("\t")
+        | { key: (.[1] // ""), value: (.[0] | tonumber? // 0) }) | from_entries) as $due
     | $lists + {
+      temp: $r.temp,
       trash: $r.trash,
       startMode: $r.startMode,
       shortcutModifier: $r.shortcutModifier,
@@ -980,7 +1093,7 @@ cmd_open() {
       keys: $r.keys,
       actions: $r.actions,
       projects: [$projects | split("\n")[] | select(length > 0) | split("\t")
-                 | { name: .[0], glyph: .[1], detail: .[2], path: .[3], pinned: (.[3] | IN($pinned[])),
+                 | { name: .[0], glyph: .[1], detail: .[2], path: .[3], pinned: (.[3] | IN($pinned[])), expires: ($due[.[3]] // 0),
                      opener: ($r.openers[.[2]] // "" | split(" ")[0] // "" | split("/") | last // "") }]
     }')
 
@@ -1009,7 +1122,7 @@ case ${1:-} in
 new) cmd_open new ;;
 create)
   shift
-  (($# >= 1)) || die "usage: $NAME create <template> [name] [id=value...]"
+  (($# >= 1)) || die "usage: $NAME create <template> [name] [--ttl=24h] [id=value...]"
   cmd_create "$@"
   ;;
 _scaffold) cmd_scaffold ;;
@@ -1018,6 +1131,14 @@ start-mode) cmd_start_mode "${2:-}" ;;
 pin)
   (($# == 2)) || die "usage: $NAME pin <path>"
   cmd_pin "$2"
+  ;;
+keep)
+  (($# == 2)) || die "usage: $NAME keep <path>"
+  untemp "$2"
+  ;;
+purge)
+  load_config
+  purge_temps
   ;;
 list | --list)
   load_config
@@ -1037,7 +1158,7 @@ install) cmd_install ;;
 uninstall) cmd_uninstall ;;
 doctor) cmd_doctor ;;
 *)
-  sed -n '2,14s/^# \{0,1\}//p' "$self" >&2
+  sed -n '2,18s/^# \{0,1\}//p' "$self" >&2
   [[ $1 == -h || $1 == --help || $1 == help ]] || exit 1
   ;;
 esac

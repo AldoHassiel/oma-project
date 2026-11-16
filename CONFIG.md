@@ -20,7 +20,7 @@ Everything `~/.config/oma-project/config.jsonc` accepts, with the possible value
 
 Your file is laid over [`defaults.json`](defaults.json):
 
-- **Objects** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `icons`, `strings`) merge key by key. You write only the keys that change.
+- **Objects** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `icons`, `strings`) merge key by key. You write only the keys that change.
 - **Lists** (`projectDirs`, `ignore`, each list of keys, `technologies`): yours replaces the default one whole.
 - **`null`** deletes the default value. Use it to remove an action or an editor.
 - **Unknown keys** at the top level are ignored; `oma-project doctor` points them out.
@@ -46,6 +46,7 @@ If the file is not valid JSON, or a setting has the wrong shape (say `"actions":
 | [`ides`](#ides) | object | see [`defaults.json`](defaults.json) |
 | [`trash`](#trash) | `true` / `false` | `true` |
 | [`newProject`](#newproject) | object | `{ "dir": "", "git": true }` |
+| [`tempProject`](#tempproject) | object | `{ "ttl": "24h", "options": [...], "ask": true }` |
 | [`templates`](#templates) | object | see [`templates.json`](templates.json) |
 | [`technologies`](#technologies) | list | `[]` |
 | [`icons`](#icons) | object | `{}` |
@@ -227,6 +228,8 @@ Default label: `editor` shows the program it will open (`nvim`, `godot`…); `ag
 | `config` | `c` | Opens this settings file in the default editor; creates it with examples if missing. |
 | `help` | `?` | Shows the list of every shortcut. `Enter` runs the selected one on the project that was selected; `Esc` or `?` go back. |
 | `new` | `n` | Opens the new-project flow with the [`templates`](#templates). Needs no selected project. |
+| `temp` | `N` (Shift+n) | The same flow for a temporary project, which removes itself when its time is up. See [`tempProject`](#tempproject). |
+| `keep` | `K` (Shift+k) | Makes the selected temporary project an ordinary one. Does nothing on a project that does not expire. |
 
 Giving a built-in action a `command` replaces its behaviour entirely: `editor` stops looking at the technology, `ide` stops showing the picker, `new` stops opening the templates, `pin` stops pinning, `delete` stops asking for confirmation, `config` stops opening the file and `help` stops showing the list.
 
@@ -308,6 +311,31 @@ Where and how new projects are created.
 |---|---|---|---|
 | `dir` | path or `""` | `""` | Folder they are created in. Empty uses the first of `projectDirs`. Created if missing. |
 | `git` | `true` / `false` | `true` | Starts a git repository in the new project, unless the tool already did or the folder sits inside another repository. A template can decide otherwise with its own `git`. |
+
+## `tempProject`
+
+A temporary project is for trying something out: it is created like any other (`N` asks for the template, the name and the template's questions) and then removes itself when its time is up.
+
+| Key | Values | Default | What it changes |
+|---|---|---|---|
+| `ttl` | a duration | `"24h"` | How long a temporary project lasts, and the option that comes selected. |
+| `options` | list of durations | `["1h", "6h", "24h", "3d", "7d"]` | The times offered as the last question. `ttl` is added if it is not among them. |
+| `ask` | `true` / `false` | `true` | `false` skips the question and always uses `ttl`. |
+
+A duration is a number and a unit: `m` minutes, `h` hours, `d` days, `w` weeks (`"90m"`, `"12h"`, `"3d"`, `"2w"`). One that is not written that way is ignored.
+
+How it works:
+
+- A temporary project lives with the others and shows how long it has left under its name ("expires in 5 h"). Every action works on it.
+- When the time is up it goes to the trash, or is deleted for good if [`trash`](#trash) is `false`, and a notification says so. Only a folder directly inside one of your `projectDirs` is ever removed.
+- It is removed on time by a timer of your session. If the machine was off or you had signed out, it is removed the next time the launcher opens.
+- `K` (the `keep` action) makes the selected temporary project an ordinary one. Deleting it with `d` works as usual.
+- Templates that make no folder of their own (those with `"askName": false`) are not offered.
+- From a terminal: `oma-project create <template> <name> --ttl=6h`, `oma-project keep <path>`, and `oma-project purge` to remove the expired ones now. The list is kept in `~/.local/state/oma-project/temps`.
+
+```jsonc
+"tempProject": { "ttl": "6h", "options": ["1h", "6h", "2d"] },
+```
 
 ## `templates`
 

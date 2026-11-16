@@ -8,6 +8,17 @@
     "dir": "",
     "git": true
   },
+  "tempProject": {
+    "ttl": "24h",
+    "options": [
+      "1h",
+      "6h",
+      "24h",
+      "3d",
+      "7d"
+    ],
+    "ask": true
+  },
   "trash": true,
   "launchKey": "SUPER + ALT + P",
   "startMode": "search",
@@ -105,8 +116,16 @@
     "new": {
       "key": "n"
     },
+    "temp": {
+      "key": "N",
+      "footer": false
+    },
     "pin": {
       "key": "p",
+      "footer": false
+    },
+    "keep": {
+      "key": "K",
       "footer": false
     },
     "delete": {

@@ -16,7 +16,7 @@ export PROJECTS_ROOT=$tmp/projects LANG=en_US.UTF-8 SHELL=$tmp/bin/fake-shell
 unset LC_ALL LC_MESSAGES
 mkdir -p "$HOME" "$XDG_CONFIG_HOME/oma-project" "$PROJECTS_ROOT" "$tmp/bin"
 
-for stub in setsid omarchy-launch-editor omarchy-launch-tui omarchy-agent notify-send; do
+for stub in setsid omarchy-launch-editor omarchy-launch-tui omarchy-agent notify-send systemd-run; do
   printf '#!/bin/bash\necho "%s $*"\n' "$stub" >"$tmp/bin/$stub"
 done
 printf '#!/bin/bash\necho "${STUB_AGENT:-}"\n' >"$tmp/bin/omarchy-default-agent"
@@ -129,7 +129,7 @@ check "user technology comes first" "Mine" "$(tech rust)"
 check "ignored folders are left out" "" "$(tech empty)"
 check "icon override, as a code point" $'' "$("$cli" list | awk -F'\t' '$1 == "with space" { print $2 }')"
 check "changed key, disabled and added actions" \
-  '["editor:Return","terminal:t","files:f","agent:a","agents:A","lazygit:g","new:n","pin:p","delete:d","root-terminal:r","root-files:R","config:c","help:?","docker:d"]' \
+  '["editor:Return","terminal:t","files:f","agent:a","agents:A","lazygit:g","new:n","temp:N","pin:p","keep:K","delete:d","root-terminal:r","root-files:R","config:c","help:?","docker:d"]' \
   "$("$cli" config show | jq -c '[.actions[] | "\(.id):\(.keys[0])"]')"
 check "config language wins" "es" "$("$cli" config show | jq -r .language)"
 
@@ -252,6 +252,52 @@ check "a failed trash does not delete for good" "notify-send Projects Could not 
 config '{ "trash": false }'
 check "trash off deletes for good" "notify-send Projects node was deleted / gone" \
   "$("$cli" run delete "$new/node" node) / $([[ ! -e $new/node ]] && echo gone)"
+
+# --- Temporary projects ---
+rm -f "$XDG_CONFIG_HOME/oma-project/config.jsonc"
+printf '#!/bin/bash\n[[ $1 == trash ]] && mkdir -p %s/trash && mv -- "$3" %s/trash/\n' "$tmp" "$tmp" >"$tmp/bin/gio"
+temps=$XDG_STATE_HOME/oma-project/temps
+now=$(date +%s)
+due() { awk -F'\t' -v p="$1" '$2 == p { print $1 }' "$temps"; }
+near() { (($1 >= $2 - 5 && $1 <= $2 + 5)) && echo yes || echo "no: $1 vs $2"; }
+
+printf '#!/bin/bash\necho "$*" >>%s/timers\n' "$tmp" >"$tmp/bin/systemd-run"
+out=$("$cli" create vanilla scratch --ttl=2h)
+check "a temporary project is created like any other" "yes" "$(has "omarchy-launch-editor $new/scratch" "$out")"
+check "it expires after the time given" "yes" "$(near "$(due "$new/scratch")" $((now + 7200)))"
+check "a timer is set to remove it on time" "yes" "$(has "--user --quiet --collect --on-active=7205s --timer-property=AccuracySec=1min -- $cli purge" "$(cat "$tmp/timers")")"
+"$cli" create vanilla scratch2 --ttl >/dev/null
+check "without a time it lasts the default 24 hours" "yes" "$(near "$(due "$new/scratch2")" $((now + 86400)))"
+config '{ "tempProject": { "ttl": "3d" } }'
+"$cli" create vanilla scratch3 --ttl=nonsense >/dev/null
+check "a bad time falls back to the config's" "yes" "$(near "$(due "$new/scratch3")" $((now + 259200)))"
+check "the config's times reach the launcher" '{"ttl":"3d","options":["1h","6h","24h","3d","7d"],"ask":true}' \
+  "$("$cli" config show | jq -c .temp)"
+"$cli" create vanilla lasting >/dev/null
+check "an ordinary project does not expire" "" "$(due "$new/lasting")"
+
+"$cli" purge
+check "nothing is removed before its time" "yes yes yes" \
+  "$([[ -d $new/scratch ]] && echo yes) $([[ -d $new/scratch2 ]] && echo yes) $([[ -d $new/scratch3 ]] && echo yes)"
+"$cli" keep "$new/scratch2"
+check "keep makes a temporary project permanent" "" "$(due "$new/scratch2")"
+
+# Time is up for scratch, for a folder outside the projects folder, and for one already gone.
+mkdir -p "$tmp/elsewhere/y"
+"$cli" pin "$new/scratch"
+printf '%s\t%s\n' 1 "$new/scratch" 1 "$tmp/elsewhere/y" 1 "$new/gone" "$((now + 999))" "$new/scratch3" >"$temps"
+check "an expired project goes to the trash" "notify-send Projects scratch expired and was moved to the trash" "$("$cli" purge)"
+check "it is gone, recoverable and unpinned" "yes yes yes" \
+  "$([[ ! -e $new/scratch ]] && echo yes) $([[ -d $tmp/trash/scratch ]] && echo yes) $(grep -qF "$new/scratch" "$pins" || echo yes)"
+check "a folder outside the projects folder is never removed" "kept" "$([[ -d $tmp/elsewhere/y ]] && echo kept)"
+check "the others keep their time" "yes" "$(near "$(due "$new/scratch3")" $((now + 999)))"
+check "one that is already gone is forgotten" "" "$(due "$new/gone")"
+"$cli" run delete "$new/scratch3" scratch3 >/dev/null
+check "deleting a temporary project forgets it" "" "$(due "$new/scratch3")"
+printf '#!/bin/bash\nexit 1\n' >"$tmp/bin/gio"
+printf '%s\t%s\n' 1 "$new/lasting" >"$temps"
+check "a failed trash keeps the project and tries again later" "kept 1" \
+  "$("$cli" purge; [[ -d $new/lasting ]] && echo kept) $(due "$new/lasting")"
 
 # --- Agents ---
 rm -f "$XDG_CONFIG_HOME/oma-project/config.jsonc"

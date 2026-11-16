@@ -34,6 +34,8 @@ Desde una copia del repositorio: `bin/oma-project install && oma-project setup`.
 | `A` | Elegir otro agente instalado |
 | `g` | lazygit en el proyecto |
 | `n` | Proyecto nuevo desde una plantilla |
+| `N` | Proyecto temporal: como `n`, pero se borra solo (a las 24 h por defecto) |
+| `K` | Conservar un proyecto temporal |
 | `p` | Fijar o soltar el proyecto; los fijados van primero |
 | `d` | Borrar el proyecto (a la papelera), tras escribir su nombre |
 | `r` / `R` | Carpeta de proyectos en una terminal / en el gestor de archivos |
@@ -98,6 +100,7 @@ El archivo contiene solo lo que quieras distinto; lo demás conserva su valor po
 | `ides` | Editores que ofrece «otro IDE»; ver abajo. |
 | `agents` | Agentes que ofrece «otro agente»; trae los 24 de Omarchy. Ver [CONFIG.es.md](CONFIG.es.md#agents). |
 | `trash` | `true` (por defecto) manda los proyectos borrados a la papelera; `false` los borra definitivamente. |
+| `tempProject` | Cuánto duran los proyectos temporales (`N`): `{ "ttl": "24h" }`. Ver [CONFIG.es.md](CONFIG.es.md#tempproject). |
 | `templates`, `newProject` | Plantillas para proyectos nuevos; ver abajo. |
 | `technologies`, `icons` | Detección de tecnologías; ver abajo. |
 | `strings` | Cambia cualquier texto del lanzador, por su clave en [`i18n/es.json`](i18n/es.json). |

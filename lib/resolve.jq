@@ -20,6 +20,8 @@ def arr: if . == null then [] elif type == "array" then . else [.] end;
 def clean: tostring | gsub("[\n\r\u001e\u001f]"; " ");
 def list: map(clean) | join("\u001e");
 def row: join("\u001f");
+# How long a temporary project lasts: "90m", "24h", "3d", "1w".
+def ttl_ok: type == "string" and test("^[0-9]{1,6}[mhdw]$") and (test("^0+[mhdw]$") | not);
 
 (reduce inputs as $c ({};
   (input_filename | split("/") | last | rtrimstr(".json")) as $code
@@ -97,6 +99,9 @@ def row: join("\u001f");
     projectDirs: ($cfg.projectDirs | arr),
     newDir: ($cfg.newProject.dir // "" | tostring),
     trash: ($cfg.trash != false),
+    temp: { ttl: (if ($cfg.tempProject.ttl | ttl_ok) then $cfg.tempProject.ttl else "24h" end),
+            options: [$cfg.tempProject.options | arr | .[] | select(ttl_ok)],
+            ask: ($cfg.tempProject.ask != false) },
     startMode: (if $cfg.startMode == "shortcuts" then "shortcuts" else "search" end),
     shortcutModifier: ($cfg.shortcutModifier // "" | tostring),
     launchKey: ($cfg.launchKey // "" | tostring) } as $resolved
@@ -110,4 +115,5 @@ def row: join("\u001f");
   ($agents[] | ["G", (.cmd | clean), (.name | clean), (.icon | clean), (.font | clean)] | row),
   (["K", ($resolved.launchKey | clean)] | row),
   (["N", ($resolved.newDir | clean)] | row),
+  (["T", $resolved.temp.ttl] | row),
   (["Q", ([$templates[] | .requires[], .ask[].options[].requires[]] | unique | list)] | row)

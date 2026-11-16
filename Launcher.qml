@@ -44,7 +44,8 @@ Item {
 
   // "nav": shortcuts are live; "search": keys type into the filter; "ide": pick an IDE.
   // A new project goes through "new" (pick a template), "new-name" (type its
-  // name) and "new-ask" (one list per question of the template).
+  // name) and "new-ask" (one list per question of the template). A temporary
+  // project goes through the same, then "new-ttl" (how long until it is removed).
   property string mode: "nav"
   property string filterText: ""
   property int projectIndex: 0
@@ -59,8 +60,23 @@ Item {
   property var newAnswers: ({})
   property int askIndex: 0
   property int pickIndex: 0
-  readonly property bool creating: mode === "new" || mode === "new-name" || mode === "new-ask"
+  readonly property bool creating: mode === "new" || mode === "new-name" || mode === "new-ask" || mode === "new-ttl"
   readonly property var filteredTemplates: filterTemplates(templateFilter)
+
+  // A temporary project is a new one that is removed when its time is up.
+  property bool newTemp: false
+  property string newTtl: ""
+  readonly property var temp: payload.temp || ({})
+  readonly property string defaultTtl: String(temp.ttl || "24h")
+  readonly property var ttlOptions: {
+    var list = (temp.options || []).map(String)
+    return list.indexOf(defaultTtl) < 0 ? [defaultTtl].concat(list) : list
+  }
+  readonly property bool askTtl: temp.ask !== false && ttlOptions.length > 1
+  // Only a template that makes a folder of its own can be removed later.
+  readonly property var offered: newTemp ? templates.filter(function(t) { return t.askName }) : templates
+  // Temporary projects the user decided to keep while the launcher is open.
+  property var kept: ({})
   readonly property var question: mode === "new-ask" && newTemplate ? newTemplate.ask[askIndex] : null
   readonly property string newPath: String(payload.newDir || "") + "/" + newName
 
@@ -91,13 +107,16 @@ Item {
     if (mode === "new") return filteredTemplates
     if (mode === "new-name" || mode === "delete") return []
     if (mode === "new-ask") return question ? question.options.map(function(o) { return { name: o.label } }) : []
+    if (mode === "new-ttl") return ttlOptions.map(function(o) {
+      return { name: ttlLabel(o), detail: o === defaultTtl ? tr("temp.default") : "" }
+    })
     return filtered
   }
   // Lists that are not the projects or the IDEs share one cursor.
   readonly property bool picking: creating || mode === "root" || mode === "help" || mode === "agent"
   readonly property int currentIndex: mode === "ide" ? ideIndex : (picking ? pickIndex : projectIndex)
   // Lists chosen by number as well as with the cursor.
-  readonly property bool numbered: mode === "ide" || mode === "new-ask" || mode === "root" || mode === "agent"
+  readonly property bool numbered: mode === "ide" || mode === "new-ask" || mode === "new-ttl" || mode === "root" || mode === "agent"
 
   // Omarchy's menu tokens unless the config names a colour, so the launcher
   // follows any theme by default.
@@ -115,7 +134,7 @@ Item {
   readonly property real fontScale: size("fontScale", 1)
   readonly property bool showFooter: look.showFooter !== false
   // Answers to a template's question have no icons to line up.
-  readonly property bool showIcons: look.showIcons !== false && mode !== "new-ask" && mode !== "help"
+  readonly property bool showIcons: look.showIcons !== false && mode !== "new-ask" && mode !== "new-ttl" && mode !== "help"
   readonly property string detailMode: look.detail ? String(look.detail) : "tech"
   property int contentMargin: Style.spacing.panelPadding
   property int contentSpacing: Style.spacing.md
@@ -211,11 +230,12 @@ Item {
     for (var i = 0; i < listed.length; i++)
       if (listed[i].pinned) pins[listed[i].path] = true
     root.pinned = pins
+    root.kept = ({})
     root.pointerX = -1
     root.pointerY = -1
     root.pointerArmed = false
     pointerArm.restart()
-    if (root.payload.start === "new") root.startNew()
+    if (root.payload.start === "new") root.startNew(false)
     root.opened = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -266,10 +286,10 @@ Item {
 
   function filterTemplates(query) {
     query = fold(query).trim()
-    if (!query) return templates
+    if (!query) return offered
     var ranked = []
-    for (var i = 0; i < templates.length; i++) {
-      var t = templates[i]
+    for (var i = 0; i < offered.length; i++) {
+      var t = offered[i]
       var s = Math.max(score(t.name, query), score(t.detail, query) > 1 ? 1 : 0)
       if (s > 0) ranked.push({ template: t, score: s, order: i })
     }
@@ -283,10 +303,49 @@ Item {
   }
 
   function projectDetail(p) {
-    if (detailMode === "none") return ""
-    if (detailMode === "path") return shortPath(p.path)
-    if (detailMode === "both") return p.detail + "  ·  " + shortPath(p.path)
-    return p.detail
+    var text = p.detail
+    if (detailMode === "none") text = ""
+    else if (detailMode === "path") text = shortPath(p.path)
+    else if (detailMode === "both") text = p.detail + "  ·  " + shortPath(p.path)
+    // A temporary project always says how long it has left.
+    var left = timeLeft(p)
+    return left ? (text ? text + "  ·  " + left : left) : text
+  }
+
+  // --- Temporary projects ------------------------------------------------------
+
+  // When a project expires, in seconds since 1970, or 0 when it does not.
+  function expiry(p) {
+    return p && !kept[p.path] ? Number(p.expires) || 0 : 0
+  }
+
+  function timeLeft(p) {
+    var due = expiry(p)
+    if (!due) return ""
+    var seconds = due - Date.now() / 1000
+    return seconds <= 0 ? tr("temp.due") : tr("temp.left", span(seconds))
+  }
+
+  function span(seconds) {
+    var minutes = Math.ceil(seconds / 60)
+    if (minutes < 60) return tr("ttl.m", minutes)
+    var hours = Math.round(minutes / 60)
+    return hours < 48 ? tr("ttl.h", hours) : tr("ttl.d", Math.round(hours / 24))
+  }
+
+  // "24h" as "24 h", in the user's language.
+  function ttlLabel(spec) {
+    var parts = /^(\d+)([mhdw])$/.exec(String(spec))
+    return parts ? tr("ttl." + parts[2], Number(parts[1])) : String(spec)
+  }
+
+  // The project stays: it just no longer expires.
+  function keep(p) {
+    if (!expiry(p)) return
+    var all = Object.assign({}, kept)
+    all[p.path] = true
+    root.kept = all
+    Quickshell.execDetached([root.payload.self, "keep", p.path])
   }
 
   // --- Shortcuts -------------------------------------------------------------
@@ -504,9 +563,10 @@ Item {
       ["↵", tr("hint.choose")], ["↑↓", tr("hint.move")], [backKey, tr("hint.back")]
     ]
     if (mode === "new-name") return [
-      ["↵", tr(newTemplate && remainingQuestions(0) < 0 ? "hint.create" : "hint.continue")], [backKey, tr("hint.back")]
+      ["↵", tr(newTemplate && remainingQuestions(0) < 0 && !(newTemp && askTtl) ? "hint.create" : "hint.continue")],
+      [backKey, tr("hint.back")]
     ]
-    if (mode === "new-ask") return [
+    if (mode === "new-ask" || mode === "new-ttl") return [
       ["↵", tr("hint.choose")], ["1-9", tr("hint.choose")], [backKey, tr("hint.back")]
     ]
     if (mode === "delete") return [
@@ -563,7 +623,9 @@ Item {
 
   // --- New project -------------------------------------------------------------
 
-  function startNew() {
+  function startNew(temporary) {
+    root.newTemp = temporary === true
+    root.newTtl = ""
     root.templateFilter = ""
     root.newTemplate = null
     root.newName = ""
@@ -622,10 +684,22 @@ Item {
       answers[ask[i].id] = ask[i].options[0].value
     }
     root.newAnswers = answers
-    root.create()
+    // A temporary project has one more question: how long it lasts.
+    if (newTemp && askTtl) {
+      root.pickIndex = Math.max(0, ttlOptions.indexOf(defaultTtl))
+      root.mode = "new-ttl"
+    } else {
+      root.create()
+    }
   }
 
   function chooseOption(index) {
+    if (mode === "new-ttl") {
+      if (index < 0 || index >= ttlOptions.length) return
+      root.newTtl = ttlOptions[index]
+      root.create()
+      return
+    }
     if (!question || index < 0 || index >= question.options.length) return
     var answers = Object.assign({}, newAnswers)
     answers[question.id] = question.options[index].value
@@ -634,11 +708,13 @@ Item {
   }
 
   function newBack() {
-    if (mode === "new-ask") {
-      for (var i = askIndex - 1; i >= 0; i--) {
+    if (mode === "new-ask" || mode === "new-ttl") {
+      var from = mode === "new-ttl" ? newTemplate.ask.length : askIndex
+      for (var i = from - 1; i >= 0; i--) {
         if (newTemplate.ask[i].options.length > 1) {
           root.askIndex = i
           root.pickIndex = 0
+          root.mode = "new-ask"
           return
         }
       }
@@ -658,6 +734,7 @@ Item {
   function create() {
     var args = [root.payload.self, "create", newTemplate.id, newName]
     for (var id in newAnswers) args.push(id + "=" + newAnswers[id])
+    if (newTemp) args.push("--ttl=" + (newTtl || defaultTtl))
     root.dismiss()
     Quickshell.execDetached(args)
   }
@@ -712,7 +789,8 @@ Item {
   function act(id) {
     var action = actionById(id)
     var builtin = !(action && action.command)
-    if (id === "new" && builtin) return root.startNew()
+    if (id === "new" && builtin) return root.startNew(false)
+    if (id === "temp" && builtin) return root.startNew(true)
     if (id === "help" && builtin) {
       root.pickIndex = 0
       root.mode = "help"
@@ -745,6 +823,7 @@ Item {
       return
     }
     if (id === "pin" && builtin) return root.togglePin(p)
+    if (id === "keep" && builtin) return root.keep(p)
     if (id === "delete" && builtin) return root.startDelete(p)
     if (id === "ide" && !(action && action.command)) {
       root.ideProject = p
@@ -853,7 +932,7 @@ Item {
       root.openIde(index)
     } else if (root.mode === "new") {
       root.chooseTemplate(index)
-    } else if (root.mode === "new-ask") {
+    } else if (root.mode === "new-ask" || root.mode === "new-ttl") {
       root.chooseOption(index)
     } else if (root.mode === "root") {
       root.openRoot(index)
@@ -1044,9 +1123,10 @@ Item {
             text: {
               if (root.mode === "ide") return root.tr("ide.title", root.ideProject ? root.ideProject.name : "")
               if (root.mode === "search") return root.filterText ? root.filterText + "▏" : "▏" + root.tr("placeholder")
-              if (root.mode === "new") return root.templateFilter ? root.templateFilter + "▏" : root.tr("new.title")
+              if (root.mode === "new") return root.templateFilter ? root.templateFilter + "▏" : root.tr(root.newTemp ? "new.tempTitle" : "new.title")
               if (root.mode === "new-name") return root.newTemplate.name + "  ›  " + root.newName + "▏"
               if (root.mode === "new-ask") return root.question ? root.question.label : ""
+              if (root.mode === "new-ttl") return root.tr("temp.title")
               if (root.mode === "delete") return root.tr("delete.title", root.deleteProject.name) + "  ›  " + root.deleteText + "▏"
               if (root.mode === "root") return root.tr("root.title")
               if (root.mode === "agent") return root.tr("agents.title", root.agentProject ? root.agentProject.name : "")

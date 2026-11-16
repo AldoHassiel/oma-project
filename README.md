@@ -34,6 +34,8 @@ From a checkout instead: `bin/oma-project install && oma-project setup`.
 | `A`                             | Pick another installed agent                                       |
 | `g`                             | lazygit in the project                                             |
 | `n`                             | New project from a template                                        |
+| `N`                             | Temporary project: like `n`, but it removes itself (after 24 h by default) |
+| `K`                             | Keep a temporary project for good                                  |
 | `p`                             | Pin or unpin the project; pinned ones come first                   |
 | `d`                             | Delete the project (to the trash), after typing its name           |
 | `r` / `R`                       | Projects folder in a terminal / in the file manager                |
@@ -103,6 +105,7 @@ The file holds only what you want different; the rest keeps its default. It live
 | `ides`                    | Editors offered by "other IDE"; see below.                                                                                                                                                                                                                                    |
 | `agents`                  | Agents offered by "other agent"; ships Omarchy's 24. See [CONFIG.md](CONFIG.md#agents).                                                                                                                                                                                       |
 | `trash`                   | `true` (the default) sends deleted projects to the trash; `false` deletes them for good.                                                                                                                                                                                      |
+| `tempProject`             | How long temporary projects (`N`) last: `{ "ttl": "24h" }`. See [CONFIG.md](CONFIG.md#tempproject). |
 | `templates`, `newProject` | Templates for new projects; see below.                                                                                                                                                                                                                                        |
 | `technologies`, `icons`   | Technology detection; see below.                                                                                                                                                                                                                                              |
 | `strings`                 | Replace any text of the launcher, by its key in [`i18n/en.json`](i18n/en.json).                                                                                                                                                                                               |

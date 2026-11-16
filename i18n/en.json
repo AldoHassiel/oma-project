@@ -99,5 +99,20 @@
   "help.agents": "Open with another agent",
   "agents.title": "Open %1 with which agent?",
   "agents.default": "Default agent",
-  "agents.none": "No agents installed"
+  "agents.none": "No agents installed",
+  "action.temp": "temporary",
+  "help.temp": "New temporary project (removes itself)",
+  "action.keep": "keep",
+  "help.keep": "Keep a temporary project",
+  "new.tempTitle": "Temporary project…",
+  "temp.title": "Remove it after…",
+  "temp.default": "Default",
+  "temp.left": "expires in %1",
+  "temp.due": "expired",
+  "ttl.m": "%1 min",
+  "ttl.h": "%1 h",
+  "ttl.d": "%1 d",
+  "ttl.w": "%1 wk",
+  "notify.expired": "%1 expired and was moved to the trash",
+  "notify.expiredDeleted": "%1 expired and was deleted"
 }

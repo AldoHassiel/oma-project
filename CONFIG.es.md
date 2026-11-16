@@ -20,7 +20,7 @@ Todo lo que admite `~/.config/oma-project/config.jsonc`, con sus valores posible
 
 Tu archivo se superpone a [`defaults.json`](defaults.json):
 
-- **Objetos** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `icons`, `strings`): se fusionan clave a clave. Solo escribes las claves que cambian.
+- **Objetos** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `icons`, `strings`): se fusionan clave a clave. Solo escribes las claves que cambian.
 - **Listas** (`projectDirs`, `ignore`, cada lista de teclas, `technologies`): la tuya sustituye a la de fábrica entera.
 - **`null`**: borra el valor de fábrica. Sirve para quitar una acción o un editor.
 - **Claves desconocidas** en el primer nivel: se ignoran; `oma-project doctor` las señala.
@@ -46,6 +46,7 @@ Si el archivo no es JSON válido o un ajuste tiene la forma equivocada (por ejem
 | [`ides`](#ides) | objeto | ver [`defaults.json`](defaults.json) |
 | [`trash`](#trash) | `true` / `false` | `true` |
 | [`newProject`](#newproject) | objeto | `{ "dir": "", "git": true }` |
+| [`tempProject`](#tempproject) | objeto | `{ "ttl": "24h", "options": [...], "ask": true }` |
 | [`templates`](#templates) | objeto | ver [`templates.json`](templates.json) |
 | [`technologies`](#technologies) | lista | `[]` |
 | [`icons`](#icons) | objeto | `{}` |
@@ -227,6 +228,8 @@ Etiqueta por defecto: `editor` muestra el programa que va a abrir (`nvim`, `godo
 | `config` | `c` | Abre este archivo de configuración en el editor predeterminado; lo crea con ejemplos si no existe. |
 | `help` | `?` | Muestra la lista de todos los atajos. `Enter` ejecuta el seleccionado sobre el proyecto que estaba elegido; `Esc` o `?` vuelven. |
 | `new` | `n` | Abre el flujo de proyecto nuevo con las [`templates`](#templates). No necesita un proyecto seleccionado. |
+| `temp` | `N` (Shift+n) | El mismo flujo para un proyecto temporal, que se borra solo cuando se le acaba el tiempo. Ver [`tempProject`](#tempproject). |
+| `keep` | `K` (Shift+k) | Convierte el proyecto temporal seleccionado en uno normal. No hace nada en un proyecto que no caduca. |
 
 Si pones `command` a una acción incluida, sustituye por completo su comportamiento: `editor` deja de mirar la tecnología, `ide` deja de mostrar el selector, `new` deja de abrir las plantillas, `pin` deja de fijar, `delete` deja de pedir confirmación, `config` deja de abrir el archivo y `help` deja de mostrar la lista.
 
@@ -308,6 +311,31 @@ Dónde y cómo se crean los proyectos nuevos.
 |---|---|---|---|
 | `dir` | ruta o `""` | `""` | Carpeta donde se crean. Vacío usa la primera de `projectDirs`. Se crea si no existe. |
 | `git` | `true` / `false` | `true` | Inicia un repositorio git en el proyecto nuevo, salvo que la herramienta ya lo haya hecho o la carpeta esté dentro de otro repositorio. Cada plantilla puede decidir lo contrario con su propio `git`. |
+
+## `tempProject`
+
+Un proyecto temporal sirve para probar algo: se crea como cualquier otro (`N` pregunta la plantilla, el nombre y lo que la plantilla necesite) y se borra solo cuando se le acaba el tiempo.
+
+| Clave | Valores | Por defecto | Qué cambia |
+|---|---|---|---|
+| `ttl` | una duración | `"24h"` | Cuánto dura un proyecto temporal, y la opción que aparece seleccionada. |
+| `options` | lista de duraciones | `["1h", "6h", "24h", "3d", "7d"]` | Los tiempos que se ofrecen como última pregunta. Si `ttl` no está entre ellos, se añade. |
+| `ask` | `true` / `false` | `true` | `false` se salta la pregunta y usa siempre `ttl`. |
+
+Una duración es un número y una unidad: `m` minutos, `h` horas, `d` días, `w` semanas (`"90m"`, `"12h"`, `"3d"`, `"2w"`). La que no esté escrita así se ignora.
+
+Cómo funciona:
+
+- Un proyecto temporal vive con los demás y muestra bajo su nombre cuánto le queda («caduca en 5 h»). Todas las acciones funcionan sobre él.
+- Cuando se acaba el tiempo va a la papelera, o se borra definitivamente si [`trash`](#trash) es `false`, y una notificación lo avisa. Solo se borra una carpeta que esté directamente dentro de una de tus `projectDirs`.
+- Lo borra a su hora un temporizador de tu sesión. Si el equipo estaba apagado o habías cerrado sesión, se borra la próxima vez que se abra el lanzador.
+- `K` (la acción `keep`) convierte el proyecto temporal seleccionado en uno normal. Borrarlo con `d` funciona como siempre.
+- No se ofrecen las plantillas que no crean una carpeta propia (las que tienen `"askName": false`).
+- Desde una terminal: `oma-project create <plantilla> <nombre> --ttl=6h`, `oma-project keep <ruta>` y `oma-project purge` para borrar ya los caducados. La lista se guarda en `~/.local/state/oma-project/temps`.
+
+```jsonc
+"tempProject": { "ttl": "6h", "options": ["1h", "6h", "2d"] },
+```
 
 ## `templates`
 
