@@ -1,0 +1,388 @@
+{
+  "language": "auto",
+  "projectDirs": [
+    "~/Projects"
+  ],
+  "ignore": [],
+  "newProject": {
+    "dir": "",
+    "git": true
+  },
+  "trash": true,
+  "launchKey": "SUPER + ALT + P",
+  "startMode": "search",
+  "shortcutModifier": "Alt",
+  "appearance": {
+    "width": 650,
+    "maxRows": 8,
+    "rowHeight": 52,
+    "fontFamily": "",
+    "fontScale": 1,
+    "cornerRadius": -1,
+    "detail": "tech",
+    "showIcons": true,
+    "showCounter": true,
+    "showFooter": true,
+    "footer": {
+      "columns": 0,
+      "rows": 0,
+      "order": [],
+      "hide": [
+        "close"
+      ]
+    },
+    "colors": {
+      "background": "",
+      "text": "",
+      "border": "",
+      "scrim": "",
+      "selectedBackground": "",
+      "selectedText": "",
+      "selectedBorder": ""
+    }
+  },
+  "keys": {
+    "up": [
+      "Up",
+      "Ctrl+p"
+    ],
+    "down": [
+      "Down",
+      "Ctrl+n",
+      "Tab"
+    ],
+    "pageUp": [
+      "PageUp"
+    ],
+    "pageDown": [
+      "PageDown"
+    ],
+    "search": [
+      "/"
+    ],
+    "clearSearch": [
+      "Ctrl+u"
+    ],
+    "close": [
+      "Escape"
+    ],
+    "back": [
+      "Escape",
+      "Backspace",
+      "Left"
+    ]
+  },
+  "actions": {
+    "editor": {
+      "key": "Return"
+    },
+    "terminal": {
+      "key": "t",
+      "footer": false
+    },
+    "files": {
+      "key": "e",
+      "footer": false
+    },
+    "ide": {
+      "key": "i",
+      "footer": false
+    },
+    "agent": {
+      "key": "a",
+      "footer": false
+    },
+    "agents": {
+      "key": "A",
+      "footer": false
+    },
+    "lazygit": {
+      "key": "g",
+      "command": "lazygit",
+      "terminal": true,
+      "footer": false
+    },
+    "new": {
+      "key": "n"
+    },
+    "pin": {
+      "key": "p",
+      "footer": false
+    },
+    "delete": {
+      "key": "d",
+      "footer": false
+    },
+    "root-terminal": {
+      "key": "r",
+      "target": "root",
+      "footer": false
+    },
+    "root-files": {
+      "key": "R",
+      "target": "root",
+      "footer": false
+    },
+    "config": {
+      "key": "c",
+      "footer": false
+    },
+    "help": {
+      "key": "?"
+    }
+  },
+  "ides": {
+    "code": {
+      "name": "VS Code",
+      "icon": "f0a1e"
+    },
+    "code-insiders": {
+      "name": "VS Code Insiders",
+      "icon": "f0a1e"
+    },
+    "cursor": {
+      "name": "Cursor",
+      "icon": "f01bf"
+    },
+    "windsurf": {
+      "name": "Windsurf",
+      "icon": "f0a1e"
+    },
+    "zeditor": {
+      "name": "Zed",
+      "icon": "f0169"
+    },
+    "subl": {
+      "name": "Sublime Text",
+      "icon": "e7aa"
+    },
+    "sublime_text": {
+      "name": "Sublime Text",
+      "icon": "e7aa"
+    },
+    "idea": {
+      "name": "IntelliJ IDEA",
+      "icon": "e7b5"
+    },
+    "pycharm": {
+      "name": "PyCharm",
+      "icon": "e7b5"
+    },
+    "webstorm": {
+      "name": "WebStorm",
+      "icon": "e7b5"
+    },
+    "emacs": {
+      "name": "Emacs",
+      "icon": "e632"
+    },
+    "nvim": {
+      "name": "Neovim",
+      "icon": "e6ae",
+      "tui": true
+    },
+    "vim": {
+      "name": "Vim",
+      "icon": "e62b",
+      "tui": true
+    },
+    "helix": {
+      "name": "Helix",
+      "icon": "f0683",
+      "tui": true
+    },
+    "hx": {
+      "name": "Helix",
+      "icon": "f0683",
+      "tui": true
+    },
+    "micro": {
+      "name": "Micro",
+      "icon": "f018d",
+      "tui": true
+    },
+    "codium": {
+      "name": "VSCodium",
+      "icon": "f0a1e"
+    },
+    "kiro": {
+      "name": "Kiro",
+      "icon": "f0a1e"
+    },
+    "antigravity": {
+      "name": "Antigravity",
+      "icon": "f0a1e"
+    },
+    "goland": {
+      "name": "GoLand",
+      "icon": "e7b5"
+    },
+    "clion": {
+      "name": "CLion",
+      "icon": "e7b5"
+    },
+    "rider": {
+      "name": "Rider",
+      "icon": "e7b5"
+    },
+    "phpstorm": {
+      "name": "PhpStorm",
+      "icon": "e7b5"
+    },
+    "rustrover": {
+      "name": "RustRover",
+      "icon": "e7b5"
+    },
+    "rubymine": {
+      "name": "RubyMine",
+      "icon": "e7b5"
+    },
+    "android-studio": {
+      "name": "Android Studio",
+      "icon": "e70e"
+    },
+    "kate": {
+      "name": "Kate",
+      "icon": "f15c"
+    },
+    "lapce": {
+      "name": "Lapce",
+      "icon": "f15c"
+    },
+    "fresh": {
+      "name": "Fresh",
+      "icon": "f15c",
+      "tui": true
+    },
+    "nano": {
+      "name": "Nano",
+      "icon": "f15c",
+      "tui": true
+    }
+  },
+  "templates": {},
+  "technologies": [],
+  "icons": {},
+  "strings": {},
+  "agents": {
+    "claude": {
+      "name": "Claude",
+      "icon": "e90e",
+      "font": "omarchy"
+    },
+    "codex": {
+      "name": "Codex",
+      "icon": "e905",
+      "font": "omarchy"
+    },
+    "opencode": {
+      "name": "OpenCode",
+      "icon": "e902",
+      "font": "omarchy"
+    },
+    "pi": {
+      "name": "Pi",
+      "icon": "e901",
+      "font": "omarchy"
+    },
+    "omp": {
+      "name": "omp",
+      "icon": "e903",
+      "font": "omarchy"
+    },
+    "amp": {
+      "name": "Amp",
+      "icon": "e919",
+      "font": "omarchy"
+    },
+    "agy": {
+      "name": "Antigravity",
+      "icon": "e91c",
+      "font": "omarchy"
+    },
+    "commandcode": {
+      "name": "Command Code",
+      "icon": "e91a",
+      "font": "omarchy"
+    },
+    "copilot": {
+      "name": "Copilot",
+      "icon": "f4b8"
+    },
+    "crush": {
+      "name": "Crush",
+      "icon": "e91e",
+      "font": "omarchy"
+    },
+    "cursor-agent": {
+      "name": "Cursor CLI",
+      "icon": "e90d",
+      "font": "omarchy"
+    },
+    "dsh": {
+      "name": "DeepSeek Harness",
+      "icon": "e911",
+      "font": "omarchy"
+    },
+    "devin": {
+      "name": "Devin CLI",
+      "icon": "e918",
+      "font": "omarchy"
+    },
+    "freebuff": {
+      "name": "Freebuff",
+      "icon": "e916",
+      "font": "omarchy"
+    },
+    "grok": {
+      "name": "Grok",
+      "icon": "e904",
+      "font": "omarchy"
+    },
+    "hermes": {
+      "name": "Hermes",
+      "icon": "e90a",
+      "font": "omarchy"
+    },
+    "kilo": {
+      "name": "Kilo",
+      "icon": "e917",
+      "font": "omarchy"
+    },
+    "kimi": {
+      "name": "Kimi",
+      "icon": "e91d",
+      "font": "omarchy"
+    },
+    "kiro-cli": {
+      "name": "Kiro CLI",
+      "icon": "e914",
+      "font": "omarchy"
+    },
+    "mcode": {
+      "name": "MiniMax Code",
+      "icon": "e912",
+      "font": "omarchy"
+    },
+    "muse": {
+      "name": "Muse Code",
+      "icon": "e91f",
+      "font": "omarchy"
+    },
+    "openclaw": {
+      "name": "OpenClaw",
+      "icon": "e90c",
+      "font": "omarchy"
+    },
+    "ori": {
+      "name": "Ori",
+      "icon": "e909",
+      "font": "omarchy"
+    },
+    "qwen": {
+      "name": "Qwen Code",
+      "icon": "e910",
+      "font": "omarchy"
+    }
+  }
+}

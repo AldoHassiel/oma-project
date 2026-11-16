@@ -1,0 +1,64 @@
+{
+  "rules": [
+    {"name": "Next.js", "icon": "e83e", "files": ["package.json"], "contains": "\"next\""},
+    {"name": "Angular", "icon": "e753", "files": ["package.json"], "contains": "\"@angular/core\""},
+    {"name": "Astro", "icon": "f0463", "files": ["package.json"], "contains": "\"astro\""},
+    {"name": "Svelte", "icon": "e697", "files": ["package.json"], "contains": "\"svelte\""},
+    {"name": "Nuxt", "icon": "f0844", "files": ["package.json"], "contains": "\"nuxt\""},
+    {"name": "Vue", "icon": "f0844", "files": ["package.json"], "contains": "\"vue\""},
+    {"name": "React Native", "icon": "f0708", "files": ["package.json"], "contains": "\"react-native\""},
+    {"name": "React", "icon": "f0708", "files": ["package.json"], "contains": "\"react\""},
+    {"name": "Electron", "icon": "f0399", "files": ["package.json"], "contains": "\"electron\""},
+    {"name": "Bun", "icon": "e76f", "files": ["package.json", "bun.lock|bun.lockb|bunfig.toml"]},
+    {"name": "TypeScript", "icon": "f06e6", "files": ["package.json", "tsconfig.json"]},
+    {"name": "TypeScript", "icon": "f06e6", "files": ["package.json"], "contains": "\"typescript\""},
+    {"name": "Node.js", "icon": "f0399", "files": ["package.json"]},
+    {"name": "Deno", "icon": "f19d4", "files": ["deno.json*"]},
+    {"name": "Bun", "icon": "e76f", "files": ["bun.lock|bun.lockb|bunfig.toml"]},
+    {"name": "Rust", "icon": "f1617", "files": ["Cargo.toml"]},
+    {"name": "Go", "icon": "f07d3", "files": ["go.mod"]},
+    {"name": "Flutter", "icon": "f0ae0", "files": ["pubspec.yaml"], "contains": "flutter"},
+    {"name": "Dart", "icon": "e798", "files": ["pubspec.yaml"]},
+    {"name": "FastAPI", "icon": "f140b", "files": ["pyproject.toml|requirements*.txt|Pipfile|setup.py|*.py"], "contains": "fastapi", "in": ["pyproject.toml", "requirements*.txt", "Pipfile", "setup.py"]},
+    {"name": "Django", "icon": "e71d", "files": ["pyproject.toml|requirements*.txt|Pipfile|setup.py|*.py"], "contains": "django", "in": ["pyproject.toml", "requirements*.txt", "Pipfile", "setup.py"]},
+    {"name": "Flask", "icon": "f0320", "files": ["pyproject.toml|requirements*.txt|Pipfile|setup.py|*.py"], "contains": "flask", "in": ["pyproject.toml", "requirements*.txt", "Pipfile", "setup.py"]},
+    {"name": "Python", "icon": "f0320", "files": ["pyproject.toml|requirements*.txt|Pipfile|setup.py|*.py"]},
+    {"name": "Laravel", "icon": "f0ad0", "files": ["composer.json", "artisan"]},
+    {"name": "Symfony", "icon": "e757", "files": ["composer.json"], "contains": "symfony/(framework-bundle|symfony)"},
+    {"name": "PHP", "icon": "f031f", "files": ["composer.json"]},
+    {"name": "Rails", "icon": "f0d2d", "files": ["Gemfile"], "contains": "rails"},
+    {"name": "Ruby", "icon": "f0d2d", "files": ["Gemfile"]},
+    {"name": "Kotlin", "icon": "f1219", "files": ["build.gradle.kts"]},
+    {"name": "Java", "icon": "f0b37", "files": ["pom.xml|build.gradle"]},
+    {"name": "F#", "icon": "e77f", "files": ["*.fsproj"]},
+    {"name": "C#", "icon": "f031b", "files": ["*.csproj|*.sln"]},
+    {"name": "Phoenix", "icon": "e860", "files": ["mix.exs"], "contains": ":phoenix"},
+    {"name": "Elixir", "icon": "e62d", "files": ["mix.exs"]},
+    {"name": "Swift", "icon": "f06e5", "files": ["Package.swift"]},
+    {"name": "Zig", "icon": "e8ef", "files": ["build.zig|build.zig.zon|*.zig"]},
+    {"name": "OCaml", "icon": "e84e", "files": ["dune-project|*.opam"]},
+    {"name": "Clojure", "icon": "e768", "files": ["deps.edn|project.clj|bb.edn|shadow-cljs.edn"]},
+    {"name": "Scala", "icon": "e737", "files": ["build.sbt|build.sc|project.scala|*.scala"]},
+    {"name": "C++", "icon": "f0672", "files": ["CMakeLists.txt|meson.build|Makefile", "*.cpp|src/*.cpp"]},
+    {"name": "C", "icon": "f0671", "files": ["CMakeLists.txt|meson.build|Makefile"]},
+    {"name": "Lua", "icon": "f08b1", "files": ["*.lua|lua/*"]},
+    {"name": "HTML", "icon": "f031d", "files": ["index.html|*.html"]},
+    {"name": "Godot", "icon": "e65f", "files": ["project.godot"], "open": "godot --editor --path \"$OMA_PROJECT_PATH\""},
+    {"name": "Docker", "icon": "f0868", "files": ["Dockerfile|docker-compose.y*ml|compose.y*ml"]}
+  ],
+  "fallbacks": {
+      "shell": {
+          "name": "Shell",
+          "icon": "e795"
+      },
+      "git": {
+          "name": "Git",
+          "icon": "f02a2"
+      },
+      "folder": {
+          "nameKey": "tech.folder",
+          "name": "Folder",
+          "icon": "f024b"
+      }
+  }
+}

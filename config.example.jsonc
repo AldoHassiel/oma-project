@@ -1,0 +1,92 @@
+// oma-project settings.
+//
+// Only what you write here changes; everything else keeps its default, and
+// plugin updates never touch this file. Remove the // in front of a line to
+// use it. See every setting and its default with:  oma-project config defaults
+// Check this file with:                            oma-project doctor
+//
+// Comments must be on their own line. Trailing commas are fine.
+{
+  // Key that opens the launcher (Hyprland syntax). Applied by `oma-project setup`.
+  // "launchKey": "SUPER + ALT + P",
+
+  // What the launcher opens on: "search" (typing filters; Esc goes to the
+  // shortcuts) or "shortcuts" (keys act at once; "/" searches). While searching,
+  // a one-key shortcut works with this modifier held: Alt+t, Alt+n...
+  // "startMode": "search",
+  // "shortcutModifier": "Alt",
+
+  // Folders whose subfolders are your projects, and names to leave out.
+  // "projectDirs": ["~/Projects", "~/Work"],
+  // "ignore": ["archive", "tmp-*"],
+
+  // Language: "auto" follows the machine; or force one, like "en" or "es".
+  // "language": "auto",
+
+  // Looks. Sizes are in Omarchy's scaled pixels; an empty colour follows the theme.
+  // "appearance": {
+  //   "width": 650,
+  //   "maxRows": 8,
+  //   "rowHeight": 52,
+  //   "fontFamily": "",
+  //   "fontScale": 1,
+  //   "cornerRadius": -1,
+  //   "detail": "tech",
+  //   "showIcons": true,
+  //   "showCounter": true,
+  //   "showFooter": true,
+  //   "footer": { "columns": 0, "rows": 0, "order": ["help"], "hide": ["close"] },
+  //   "colors": { "selectedText": "#a6e3a1", "background": "" },
+  // },
+
+  // Keys for moving around. Each one is a key or a list of keys.
+  // "keys": {
+  //   "up": ["Up", "k"],
+  //   "down": ["Down", "j", "Tab"],
+  //   "search": "/",
+  //   "close": "Escape",
+  // },
+
+  // Actions on the selected project. Change a key, turn one off, or add your own.
+  // The footer shows only a few; "?" lists them all, and "footer": true adds one to it.
+  // a "command" runs in the project folder ("terminal": true runs it in a terminal).
+  // "actions": {
+  //   "files": { "key": "f" },
+  //   "terminal": { "footer": true },
+  //   "agent": { "key": "c" },
+  //   "ide": { "enabled": false },
+  //   "docker": { "key": "d", "label": "lazydocker", "command": "lazydocker", "terminal": true },
+  //   "browser": { "key": "b", "label": "github", "command": "gh browse" },
+  // },
+
+  // Deleting a project (the "d" key) moves it to the trash; false deletes it for good.
+  // "trash": true,
+
+  // New projects (the "n" key): where they go, and your own templates. A template
+  // is a "command", a "skeleton" folder to copy, or both. See CONFIG.md.
+  // "newProject": { "dir": "", "git": true },
+  // "templates": {
+  //   "godot": null,
+  //   "starter": { "name": "My starter", "icon": "f0708", "command": "git clone --depth 1 https://github.com/you/starter \"$OMA_NEW_NAME\"", "terminal": true, "then": "editor" },
+  // },
+
+  // Editors offered by the "other IDE" action (only installed ones are shown).
+  // "ides": {
+  //   "kate": { "name": "Kate", "icon": "f0219" },
+  //   "windsurf": null,
+  // },
+
+  // Extra technologies, checked before the built-in ones. "icon" is a Nerd Font
+  // glyph or its code point. "files" must all exist ("a|b" means either);
+  // and "contains" is a regex searched in them; "open" replaces the editor on Enter.
+  // "technologies": [
+  //   { "name": "Zig", "icon": "e6a9", "files": ["build.zig"] },
+  //   { "name": "Tauri", "icon": "f1617", "files": ["package.json"], "contains": "\"@tauri-apps/api\"" },
+  // ],
+
+  // Swap the icon of any technology, by name.
+  // "icons": { "Python": "e73c" },
+
+  // Reword any text of the launcher.
+  // "strings": { "placeholder": "Open…", "action.files": "explorer" },
+}

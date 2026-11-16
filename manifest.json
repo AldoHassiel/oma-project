@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "aldo.oma-project",
+  "name": "oma-project",
+  "version": "1.0.0",
+  "author": "aldo",
+  "license": "MIT",
+  "description": "Keyboard-driven project launcher: open any project in your editor, a terminal, the file manager, another IDE, your default agent or lazygit",
+  "kinds": ["overlay"],
+  "keepLoaded": true,
+  "entryPoints": { "overlay": "Launcher.qml" }
+}

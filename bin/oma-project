@@ -1,0 +1,1043 @@
+#!/bin/bash
+# oma-project: a project launcher for Omarchy.
+#
+#   oma-project                       Open the launcher
+#   oma-project new                   Open the launcher on "new project"
+#   oma-project list                  List projects (name, icon, technology, path)
+#   oma-project run <action> <path> [arg]
+#                                     Run an action on a project
+#   oma-project config [edit|path|show|defaults]
+#                                     Edit or inspect your settings
+#   oma-project setup                 Bind the launch key in Hyprland
+#   oma-project install | uninstall   Enable or remove the plugin and this command
+#   oma-project doctor                Check that everything is in place
+#
+# Settings live in ~/.config/oma-project/config.jsonc, outside the plugin
+# folder, so `omarchy plugin update` never touches them.
+set -euo pipefail
+shopt -s nullglob
+
+PLUGIN_ID="aldo.oma-project"
+NAME="oma-project"
+MARKER="oma-project:generated"
+
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+repo=${self%/bin/*}
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+config_dir=$config_home/$NAME
+config_file=$config_dir/config.jsonc
+[[ ! -e $config_file && -e $config_dir/config.json ]] && config_file=$config_dir/config.json
+cache_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/tech.tsv
+path_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/path
+pins_file=${XDG_STATE_HOME:-$HOME/.local/state}/$NAME/pins
+plugins_dir=$config_home/omarchy/plugins
+hypr_dir=$config_home/hypr
+hypr_file=$hypr_dir/$NAME.lua
+hypr_require="require(\"hypr.$NAME\")"
+cli_link=$HOME/.local/bin/$NAME
+
+US=$'\x1f' RS=$'\x1e'
+
+die() { echo "$NAME: $*" >&2; exit 1; }
+
+# --- PATH -------------------------------------------------------------------
+
+# Asks the user's shell for its PATH, the way a terminal would have it, and
+# saves it. The marker skips whatever the shell's startup files print.
+refresh_user_path() {
+  local shell=${SHELL:-bash} found
+  found=$(timeout 5 "$shell" -ic 'printf "\n__OMA_PATH__%s\n" "$PATH"' </dev/null 2>/dev/null |
+    sed -n 's/^__OMA_PATH__//p' | tail -n1) || true
+  mkdir -p -- "${path_file%/*}"
+  # The file's date is when the shell was last asked, so it moves even when
+  # the answer could not be read.
+  if [[ -z $found ]]; then
+    [[ -e $path_file ]] && touch -- "$path_file"
+    return 0
+  fi
+  printf '%s\n' "$found" >"$path_file.$$" && mv -f -- "$path_file.$$" "$path_file"
+}
+
+# The files that can change the shell's PATH. When one is newer than the saved
+# PATH, a program was probably just installed, and the PATH is asked for again
+# before going on rather than after.
+path_sources=(
+  "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"
+  "$HOME/.zshrc" "$HOME/.zshenv" "$HOME/.zprofile"
+  "$config_home/fish/config.fish" "$config_home/mise/config.toml"
+)
+
+saved_path_is_stale() {
+  local source
+  for source in "${path_sources[@]}"; do
+    [[ $source -nt $path_file ]] && return 0
+  done
+  return 1
+}
+
+# The launcher is started by Hyprland or by the Omarchy shell, whose PATH lacks
+# what the user's shell startup files add (pnpm, bun, version managers). Use
+# the PATH a terminal has, so a program is found here exactly when it is there.
+# The saved copy is used at once and checked in the background. If that check
+# finds it changed while the launcher is opening, the open launcher is told
+# (`use_user_path live`), so what was just installed shows up without reopening.
+use_user_path() {
+  local saved="" live=${1:-}
+  if [[ -r $path_file ]] && ! saved_path_is_stale; then
+    read -r saved <"$path_file" || true
+    (
+      before=$saved
+      refresh_user_path
+      read -r after <"$path_file" || true
+      if [[ $live == live && -n $after && $after != "$before" ]]; then
+        sleep 0.5 # let the launcher finish opening first
+        "$self" _update
+      fi
+    ) >/dev/null 2>&1 &
+    disown
+  else
+    refresh_user_path
+    [[ -r $path_file ]] && read -r saved <"$path_file"
+  fi
+  [[ -n $saved ]] || return 0
+
+  # The shell's entries first, then any of ours it lacks, each folder once.
+  local dir merged=""
+  local -a dirs
+  IFS=: read -ra dirs <<<"$saved:$PATH"
+  for dir in "${dirs[@]}"; do
+    [[ -n $dir && ":$merged:" != *":$dir:"* ]] && merged+=${merged:+:}$dir
+  done
+  export PATH=$merged
+}
+
+# --- Config -----------------------------------------------------------------
+
+# The config is JSON with two comforts: lines that are only a // comment, and
+# trailing commas. Prints it as compact JSON; fails with jq's message.
+read_user_config() {
+  [[ -r $config_file ]] || { echo '{}'; return 0; }
+  sed -E 's@^[[:space:]]*//.*$@@' "$config_file" |
+    sed -zE 's/,([[:space:]]*[]}])/\1/g' |
+    jq -c 'if type == "object" then . else error("the config must be a JSON object") end'
+}
+
+# The language Omarchy is set to, or the machine's locale when none was picked.
+env_lang() {
+  local file=$config_home/omarchy/language lang=""
+  [[ -r $file ]] && read -r lang <"$file"
+  printf '%s' "${lang:-${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}}"
+}
+
+# resolve <user-json> [safe]: "safe" leaves the user's own catalogs out.
+resolve() {
+  local catalogs=("$repo"/i18n/*.json)
+  [[ ${2:-} == safe ]] || catalogs+=("$config_dir"/i18n/*.json)
+  jq -n -r --slurpfile d "$repo/defaults.json" --slurpfile t "$repo/techs.json" \
+    --slurpfile tpl "$repo/templates.json" \
+    --argjson user "$1" --arg envlang "$(env_lang)" -f "$repo/lib/resolve.jq" "${catalogs[@]}"
+}
+
+resolved="" spec="" launch_key="" new_dir="" template_programs="" config_error=0
+project_dirs=() ignore=() ide_rows=() agent_rows=()
+rule_icon=() rule_name=() rule_files=() rule_contains=() rule_in=()
+declare -A fallback=()
+
+# A broken config must not leave the key dead: fall back to the defaults.
+load_config() {
+  local user out kind a b c d e
+  if ! user=$(read_user_config 2>/dev/null); then
+    config_error=1
+    user='{}'
+  fi
+  if ! out=$(resolve "${user:-{\}}" 2>/dev/null); then
+    config_error=1
+    out=$(resolve '{}' safe)
+  fi
+  # The first line is the config; the rest, the records below. Cut by length:
+  # bash's pattern removal takes a third of a second on a string this long.
+  IFS= read -r resolved <<<"$out"
+  spec=${out:${#resolved}+1}
+
+  while IFS=$US read -r kind a b c d e; do
+    case $kind in
+    D) project_dirs+=("${a/#\~/$HOME}") ;;
+    X) ignore+=("$a") ;;
+    R)
+      rule_icon+=("$a") rule_name+=("$b") rule_files+=("$c") rule_contains+=("$d") rule_in+=("$e")
+      ;;
+    F) fallback[$a]=$b$US$c ;;
+    I) ide_rows+=("$a"$'\t'"$b"$'\t'"$c") ;;
+    G) agent_rows+=("$a"$'\t'"$b"$'\t'"$c"$'\t'"$d") ;;
+    K) launch_key=$a ;;
+    N) new_dir=${a/#\~/$HOME} ;;
+    Q) template_programs=$a ;;
+    esac
+  done <<<"$spec"
+
+  [[ -n ${PROJECTS_ROOT:-} ]] && project_dirs=("$PROJECTS_ROOT")
+  # New projects go to the first projects folder unless the config names one.
+  [[ -n $new_dir ]] || new_dir=${project_dirs[0]:-$HOME/Projects}
+  return 0
+}
+
+# t <key> [arg]: a string in the user's language, with %1 replaced by arg.
+t() {
+  local s
+  s=$(jq -r --arg k "$1" '.strings[$k] // $k' <<<"$resolved")
+  printf '%s' "${s//\%1/${2:-}}"
+}
+
+notify() { notify-send "$(t notify.title)" "$1" 2>/dev/null || echo "$1" >&2; }
+
+# --- Technology detection ---------------------------------------------------
+
+tech_icon="" tech_name=""
+
+has() { compgen -G "$1/$2" >/dev/null; }
+
+# A rule matches when every entry of "files" exists (an entry may list
+# alternatives as a|b|c) and, if it has "contains", that regex is found in the
+# files named by "in" (or, without "in", in the files it matched on).
+rule_matches() {
+  local dir=$1 i=$2 group alt ok groups alts pats files=()
+  IFS=$RS read -ra groups <<<"${rule_files[i]}"
+  for group in "${groups[@]}"; do
+    ok=0
+    IFS='|' read -ra alts <<<"$group"
+    for alt in "${alts[@]}"; do
+      if has "$dir" "$alt"; then ok=1; break; fi
+    done
+    ((ok)) || return 1
+  done
+  [[ -n ${rule_contains[i]} ]] || return 0
+
+  if [[ -n ${rule_in[i]} ]]; then
+    IFS=$RS read -ra pats <<<"${rule_in[i]}"
+  else
+    IFS="$RS|" read -ra pats <<<"${rule_files[i]}"
+  fi
+  local IFS=
+  for alt in "${pats[@]}"; do
+    # Unquoted on purpose: the pattern globs, and an empty IFS keeps it whole.
+    files+=("$dir"/$alt)
+  done
+  ((${#files[@]})) && grep -qsiE -- "${rule_contains[i]}" "${files[@]}"
+}
+
+# Sets tech_icon and tech_name from the first rule that matches.
+detect_tech() {
+  local i
+  for i in "${!rule_name[@]}"; do
+    if rule_matches "$1" "$i"; then
+      tech_icon=${rule_icon[i]} tech_name=${rule_name[i]}
+      return 0
+    fi
+  done
+  return 1
+}
+
+use_fallback() {
+  tech_icon=${fallback[$1]%%"$US"*} tech_name=${fallback[$1]#*"$US"}
+}
+
+# Looks for technologies in subfolders (monorepos with front-end/ and
+# back-end/) up to two levels deep, collecting each distinct one.
+sub_techs() {
+  local dir=$1 depth=$2 sub
+  for sub in "$dir"/*/; do
+    sub=${sub%/}
+    [[ ${sub##*/} == node_modules ]] && continue
+    if detect_tech "$sub"; then
+      [[ -n ${sub_seen[$tech_name]:-} ]] && continue
+      sub_seen[$tech_name]=1
+      sub_icons+=("$tech_icon") sub_names+=("$tech_name")
+    elif ((depth > 1)); then
+      sub_techs "$sub" $((depth - 1))
+    fi
+  done
+}
+
+project_tech() {
+  local dir=$1
+  detect_tech "$dir" && return 0
+  # Script repos (dotfiles and the like): don't dig into their config folders.
+  if [[ -d $dir/bin || -d $dir/install ]]; then
+    use_fallback shell
+    return 0
+  fi
+  local -A sub_seen=()
+  local -a sub_icons=() sub_names=()
+  sub_techs "$dir" 2
+  if ((${#sub_names[@]})); then
+    # The first technology's icon and, as text, up to two of them.
+    tech_icon=${sub_icons[0]} tech_name=${sub_names[0]}
+    ((${#sub_names[@]} > 1)) && tech_name+=" + ${sub_names[1]}"
+    return 0
+  fi
+  if has "$dir" '*.sh'; then use_fallback shell
+  elif [[ -d $dir/.git ]]; then use_fallback git
+  else use_fallback folder
+  fi
+}
+
+ignored() {
+  local pattern
+  for pattern in "${ignore[@]}"; do
+    # shellcheck disable=SC2053  # the pattern is meant to glob
+    [[ $1 == $pattern ]] && return 0
+  done
+  return 1
+}
+
+# Each project's technology is cached next to its folder's mtime, which changes
+# when files are created or removed at its root. The first line holds a
+# signature of the rules, so changing them or the language drops the cache.
+list_projects() {
+  local -A cached=()
+  local root project name path mtime icon tech sig line out dirs=() i
+  local -a mtimes
+
+  sig=$(cksum <<<"$spec")
+  sig="#${sig// /-}"
+
+  if [[ -r $cache_file ]]; then
+    {
+      read -r line || true
+      if [[ $line == "$sig" ]]; then
+        while IFS=$US read -r path mtime icon tech; do
+          cached[$path]=$mtime$US$icon$US$tech
+        done
+      fi
+    } <"$cache_file"
+  fi
+
+  for root in "${project_dirs[@]}"; do
+    for project in "$root"/*/; do
+      project=${project%/}
+      name=${project##*/}
+      [[ $name != *$'\n'* && $name != *$'\t'* ]] || continue
+      ignored "$name" && continue
+      dirs+=("$project")
+    done
+  done
+  ((${#dirs[@]})) || return 0
+
+  mapfile -t mtimes < <(stat -c %Y -- "${dirs[@]}")
+
+  out=$sig$'\n'
+  for i in "${!dirs[@]}"; do
+    project=${dirs[i]}
+    mtime=${mtimes[i]}
+    if [[ ${cached[$project]:-} == "$mtime$US"* ]]; then
+      tech=${cached[$project]#*"$US"}
+      tech_icon=${tech%%"$US"*} tech_name=${tech#*"$US"}
+    else
+      project_tech "$project"
+    fi
+    printf '%s\t%s\t%s\t%s\n' "${project##*/}" "$tech_icon" "$tech_name" "$project"
+    out+=$project$US$mtime$US$tech_icon$US$tech_name$'\n'
+  done
+
+  mkdir -p -- "${cache_file%/*}"
+  printf '%s' "$out" >"$cache_file.$$" && mv -f -- "$cache_file.$$" "$cache_file"
+}
+
+# Omarchy's default editor and agent, asked for once per run.
+default_editor="" default_agent="" defaults_known=0
+load_defaults() {
+  ((defaults_known)) && return 0
+  default_editor=$(omarchy-default-editor 2>/dev/null || echo nvim)
+  default_agent=$(omarchy-default-agent 2>/dev/null || true)
+  defaults_known=1
+}
+
+list_ides() {
+  local default row cmd
+  load_defaults
+  default=$default_editor
+  for row in "${ide_rows[@]}"; do
+    cmd=${row%%$'\t'*}
+    command -v "$cmd" >/dev/null || continue
+    # hx and helix are the same editor; show only one.
+    [[ $cmd == hx ]] && command -v helix >/dev/null && continue
+    printf '%s\t%s\n' "$row" "$([[ $cmd == "$default" ]] && echo 1 || echo 0)"
+  done
+}
+
+# --- Pins -------------------------------------------------------------------
+
+# Pinned projects are listed first. The file holds one path per line.
+write_pins() {
+  mkdir -p -- "${pins_file%/*}"
+  printf '%s' "$1" >"$pins_file.$$" && mv -f -- "$pins_file.$$" "$pins_file"
+}
+
+# pin <path>: pins the project, or unpins it if it already was.
+cmd_pin() {
+  local path=$1 line out="" found=0
+  if [[ -r $pins_file ]]; then
+    while IFS= read -r line; do
+      if [[ $line == "$path" ]]; then found=1; else out+=$line$'\n'; fi
+    done <"$pins_file"
+  fi
+  ((found)) || out+=$path$'\n'
+  write_pins "$out"
+}
+
+unpin() {
+  local path=$1 line out=""
+  [[ -r $pins_file ]] || return 0
+  while IFS= read -r line; do
+    [[ $line == "$path" ]] || out+=$line$'\n'
+  done <"$pins_file"
+  write_pins "$out"
+}
+
+# The coding agents that are installed, with Omarchy's default one marked.
+list_agents() {
+  local default row cmd
+  load_defaults
+  default=$default_agent
+  for row in "${agent_rows[@]}"; do
+    cmd=${row%%$'\t'*}
+    command -v "$cmd" >/dev/null || continue
+    printf '%s\t%s\n' "$row" "$([[ $cmd == "$default" ]] && echo 1 || echo 0)"
+  done
+}
+
+# --- Actions ----------------------------------------------------------------
+
+# The program a command line starts with, or nothing when that is not a plain
+# word (VAR=value prefixes, subshells), in which case it is not checked.
+command_bin() {
+  local word=${1%% *}
+  [[ $word =~ ^[A-Za-z0-9_./+-]+$ ]] && printf '%s' "$word"
+  return 0
+}
+
+# run_command <path> <command> <in-terminal>: runs a command from the config
+# in the project folder. Terminals started through uwsm don't inherit this
+# environment, so the project is handed over on the command line.
+run_command() {
+  local path=$1 cmd=$2 terminal=$3 bin
+  local -a project_env=(env "PATH=$PATH" "OMA_PROJECT_PATH=$path" "OMA_PROJECT_NAME=${path##*/}")
+  bin=$(command_bin "$cmd")
+  if [[ -n $bin ]] && ! command -v "$bin" >/dev/null; then
+    notify "$(t notify.notInstalled "$bin")"
+    exit 1
+  fi
+  if [[ $terminal == true ]]; then
+    exec setsid uwsm-app -- xdg-terminal-exec --dir="$path" --app-id="org.omarchy.${bin:-$NAME}" \
+      -e "${project_env[@]}" bash -c "$cmd"
+  fi
+  exec setsid uwsm-app -- "${project_env[@]}" bash -c "$cmd"
+}
+
+# Opens a terminal in a folder. The folder is entered by the command run inside
+# it as well: a terminal that is already running as a single instance opens
+# its new window where the last one was, whatever --dir says.
+open_terminal() {
+  exec setsid uwsm-app -- xdg-terminal-exec --dir="$1" \
+    -e bash -c 'cd -- "$1" && exec "${SHELL:-bash}"' "$NAME" "$1"
+}
+
+# Omarchy's default agent, started the way its own key starts it.
+launch_default_agent() {
+  # With no default agent yet, offer Omarchy's picker instead of a dead key.
+  if [[ -z $(omarchy-default-agent 2>/dev/null) ]]; then
+    exec omarchy-agent --pick
+  fi
+  exec setsid uwsm-app -- xdg-terminal-exec --dir="$1" --app-id=org.omarchy.agent \
+    -e bash -c 'cd -- "$1" && exec omarchy-agent --inline' "$NAME" "$1"
+}
+
+tui_editor() {
+  case ${1##*/} in
+  nvim | vim | nano | micro | hx | helix | fresh) return 0 ;;
+  *) return 1 ;;
+  esac
+}
+
+# delete_project <path> <typed-name>: the launcher only calls this once the
+# project's name was typed out. Checked again here, along with the folder being
+# a project of one of the projects folders, before anything is removed.
+delete_project() {
+  local path=$1 typed=$2 name=${1##*/} parent root ok=0 trash
+  [[ -n $typed && $typed == "$name" ]] || die "delete: the name does not match"
+  parent=$(cd -- "${path%/*}" && pwd -P)
+  for root in "${project_dirs[@]}"; do
+    [[ -d $root && $(cd -- "$root" && pwd -P) == "$parent" ]] && ok=1
+  done
+  ((ok)) || die "delete: $path is not in a projects folder"
+  cd /
+
+  trash=$(jq -r .trash <<<"$resolved")
+  if [[ $trash == true ]]; then
+    # Never fall back to removing for good when the trash was asked for.
+    if command -v gio >/dev/null && gio trash -- "$path" 2>/dev/null; then
+      notify "$(t notify.trashed "$name")"
+    else
+      notify "$(t notify.deleteFailed "$name")"
+      exit 1
+    fi
+  elif rm -rf -- "$path"; then
+    notify "$(t notify.deleted "$name")"
+  else
+    notify "$(t notify.deleteFailed "$name")"
+    exit 1
+  fi
+  unpin "$path"
+  exit 0
+}
+
+run_action() {
+  local action=$1 path=$2 arg=${3:-} cmd terminal opener ide_tui agent_cmd bin
+  load_config
+  [[ -d $path ]] || { notify "$(t notify.missingPath "$path")"; exit 1; }
+  cd -- "$path"
+
+  {
+    read -r cmd
+    read -r terminal
+    read -r opener
+    read -r ide_tui
+    read -r agent_cmd
+  } < <(jq -r --arg id "$action" --arg arg "$arg" '
+    (.actions | map(select(.id == $id))[0] // {}) as $a
+    | ($a.command // "" | gsub("\n"; " ")),
+      ($a.terminal // false),
+      (.openers[$arg] // "" | gsub("\n"; " ")),
+      (.ides | map(select(.cmd == $arg))[0].tui // false),
+      (.agents | map(select(.cmd == $arg))[0].command // "" | gsub("\n"; " "))' <<<"$resolved")
+
+  if [[ -n $cmd ]]; then
+    run_command "$path" "$cmd" "$terminal"
+  fi
+
+  case $action in
+  editor)
+    # A technology can name its own program (Godot opens in the Godot editor).
+    bin=$(command_bin "$opener")
+    if [[ -n $opener && ( -z $bin || -n $(command -v "$bin") ) ]]; then
+      run_command "$path" "$opener" false
+    fi
+    exec omarchy-launch-editor "$path"
+    ;;
+  terminal | root-terminal) open_terminal "$path" ;;
+  delete) delete_project "$path" "$arg" ;;
+  files | root-files)
+    if command -v nautilus >/dev/null; then
+      exec setsid uwsm-app -- nautilus --new-window "$path"
+    fi
+    exec setsid uwsm-app -- xdg-open "$path"
+    ;;
+  ide)
+    # Opens with the chosen IDE without touching Omarchy's default editor.
+    command -v "$arg" >/dev/null || { notify "$(t notify.notInstalled "$arg")"; exit 1; }
+    if [[ $ide_tui == true ]] || tui_editor "$arg"; then
+      exec omarchy-launch-tui "$arg" -- "$path"
+    fi
+    exec setsid uwsm-app -- "$arg" "$path"
+    ;;
+  agent) launch_default_agent "$path" ;;
+  agents)
+    # Another agent than the default. It is started plainly, without the
+    # "never stop to ask" flags Omarchy gives its default one, unless the
+    # config names the command to use.
+    command -v "$arg" >/dev/null || { notify "$(t notify.notInstalled "$arg")"; exit 1; }
+    if [[ -z $agent_cmd && $arg == "$(omarchy-default-agent 2>/dev/null)" ]]; then
+      launch_default_agent "$path"
+    fi
+    exec setsid uwsm-app -- xdg-terminal-exec --dir="$path" --app-id=org.omarchy.agent \
+      -e env "PATH=$PATH" bash -c "cd -- \"\$1\" && ${agent_cmd:-exec $arg}" "$NAME" "$path"
+    ;;
+  *)
+    die "unknown action: $action"
+    ;;
+  esac
+}
+
+# --- New projects -----------------------------------------------------------
+
+# The programs templates ask for that are not installed, joined by U+001F.
+missing_programs() {
+  local program missing="" programs
+  IFS=$RS read -ra programs <<<"$template_programs"
+  for program in "${programs[@]}"; do
+    command -v "$program" >/dev/null || missing+=${missing:+$US}$program
+  done
+  printf '%s' "$missing"
+}
+
+# create <template> <name> [id=value...]: what the launcher runs once the
+# questions are answered. Copies the template's skeleton, then hands its
+# command to `_scaffold`, inside a terminal when the template asks for one.
+cmd_create() {
+  local id=${1:-} name=${2:-} fields command path="" skeleton_dir="" file
+  local ask_name terminal then_action skeleton git
+  local -a answers=() scaffold_env
+  shift 2 2>/dev/null || shift $#
+  load_config
+
+  # Only the template's own questions, answered with one of their options.
+  fields=$(jq -r --arg id "$id" '
+    (.templates | map(select(.id == $id))[0]) as $t
+    | if $t == null then empty else
+        ([$t.askName, $t.terminal, $t.then, $t.skeleton, $t.git, ($t.command | @base64)] | map(tostring) | join("\u001f")),
+        ($ARGS.positional[] | capture("^(?<k>[^=]+)=(?<v>.*)$"; "s") as $a
+          | select(any($t.ask[]; .id == $a.k and any(.options[]; .value == $a.v)))
+          | select($a.v | test("\n") | not)
+          | "\($a.k)=\($a.v)")
+      end' --args "$@" <<<"$resolved")
+  [[ -n $fields ]] || die "unknown template: $id"
+  {
+    IFS=$US read -r ask_name terminal then_action skeleton git command
+    mapfile -t answers
+  } <<<"$fields"
+  command=$(base64 -d <<<"$command")
+
+  if [[ $ask_name == true ]]; then
+    if [[ ! $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+      notify "$(t notify.badName "$name")"
+      exit 1
+    fi
+    path=$new_dir/$name
+    if [[ -e $path ]]; then
+      notify "$(t new.exists "$name")"
+      exit 1
+    fi
+  else
+    name=""
+  fi
+  mkdir -p -- "$new_dir"
+
+  if [[ -n $skeleton ]]; then
+    [[ -n $path && $skeleton != */* && $skeleton != .* ]] || die "template $id: bad skeleton"
+    for skeleton_dir in "$config_dir/skeletons/$skeleton" "$repo/skeletons/$skeleton" ""; do
+      [[ -d $skeleton_dir ]] && break
+    done
+    if [[ -z $skeleton_dir ]]; then
+      notify "$(t notify.noSkeleton "$skeleton")"
+      exit 1
+    fi
+    mkdir -- "$path"
+    cp -a -- "$skeleton_dir/." "$path/"
+    # {{name}} in the skeleton's files becomes the project name, which the
+    # check above keeps free of anything sed would read as syntax.
+    while IFS= read -r -d '' file; do
+      sed -i "s/{{name}}/$name/g" -- "$file"
+    done < <(grep -rlZF -- '{{name}}' "$path" 2>/dev/null)
+  fi
+
+  # Terminals started through uwsm don't inherit this environment, PATH
+  # included, so everything `_scaffold` needs travels on its command line.
+  scaffold_env=(env "PATH=$PATH" "OMA_NEW_NAME=$name" "OMA_NEW_PATH=$path" "OMA_NEW_DIR=$new_dir"
+    "OMA_NEW_COMMAND=$command" "OMA_NEW_THEN=$then_action" "OMA_NEW_GIT=$git" "OMA_NEW_TERMINAL=$terminal"
+    "OMA_NEW_FAILED=$(t new.failed)" "${answers[@]}")
+
+  if [[ $terminal == true ]]; then
+    exec setsid uwsm-app -- xdg-terminal-exec --dir="$new_dir" --app-id="org.omarchy.$NAME" \
+      -e "${scaffold_env[@]}" "$self" _scaffold
+  fi
+  exec "${scaffold_env[@]}" "$self" _scaffold
+}
+
+# Runs a template's command and, if it worked, opens the new project.
+cmd_scaffold() {
+  local path=${OMA_NEW_PATH:-} rc=0
+  cd -- "$OMA_NEW_DIR"
+  if [[ -n ${OMA_NEW_COMMAND:-} ]]; then
+    bash -c "$OMA_NEW_COMMAND" || rc=$?
+  fi
+
+  # Ctrl+C on a dev server the scaffolder left running is not a failure.
+  if ((rc != 0)) && ! { ((rc == 130)) && [[ -n $path && -d $path ]]; }; then
+    if [[ $OMA_NEW_TERMINAL == true ]]; then
+      printf '\n%s\n' "$OMA_NEW_FAILED"
+      read -n1 -rs || true
+    else
+      load_config
+      notify "$(t notify.newFailed "${OMA_NEW_NAME:-}")"
+    fi
+    exit "$rc"
+  fi
+  [[ -n $path && -d $path ]] || exit 0
+
+  if [[ $OMA_NEW_GIT == true ]] && command -v git >/dev/null &&
+    ! git -C "$path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$path" init -q || true
+  fi
+
+  case ${OMA_NEW_THEN:-} in
+  "") ;;
+  terminal)
+    # Already in a terminal: stay in it instead of opening a second one.
+    if [[ $OMA_NEW_TERMINAL == true ]]; then
+      cd -- "$path"
+      exec "${SHELL:-bash}"
+    fi
+    exec "$self" run terminal "$path"
+    ;;
+  *) exec "$self" run "$OMA_NEW_THEN" "$path" ;;
+  esac
+}
+
+# --- Hyprland binding -------------------------------------------------------
+
+write_hypr_file() {
+  [[ $launch_key =~ ^[A-Za-z0-9_\ +]+$ ]] || die "launchKey is not a valid Hyprland key: $launch_key"
+  local cli=$self description
+  [[ -L $cli_link && $(readlink -f -- "$cli_link") == "$self" ]] && cli=$cli_link
+  description=$(t bind.description)
+  description=${description//[\"\\]/}
+  mkdir -p -- "$hypr_dir"
+  cat >"$hypr_file" <<EOF
+-- $MARKER
+-- Written by oma-project; your edits here are overwritten. To change the key,
+-- set "launchKey" in $config_file
+-- and run: oma-project setup
+pcall(hl.unbind, "$launch_key")
+o.bind("$launch_key", "$description", "${cli//[\"\\]/}")
+EOF
+}
+
+hypr_file_is_ours() { [[ -f $hypr_file && $(<"$hypr_file") == *"$MARKER"* ]]; }
+
+# Keeps the binding in step with "launchKey" once setup has been run.
+sync_hypr_file() {
+  hypr_file_is_ours || return 0
+  [[ $(<"$hypr_file") == *"o.bind(\"$launch_key\","* ]] && return 0
+  write_hypr_file
+  hyprctl reload >/dev/null 2>&1 || true
+}
+
+cmd_setup() {
+  load_config
+  if [[ -f $hypr_file ]] && ! hypr_file_is_ours; then
+    die "$hypr_file was not written by oma-project; remove it or bind the key there yourself"
+  fi
+  write_hypr_file
+  echo "wrote $hypr_file ($launch_key)"
+
+  local main=$hypr_dir/hyprland.lua
+  if [[ ! -f $main ]]; then
+    echo "no $main found; load the binding from your Hyprland config with: $hypr_require"
+  elif ! grep -qF -- "$hypr_require" "$main"; then
+    printf '\n%s\n' "$hypr_require" >>"$main"
+    echo "added $hypr_require to $main"
+  fi
+  hyprctl reload >/dev/null 2>&1 || true
+}
+
+# --- Install ----------------------------------------------------------------
+
+# `omarchy plugin add` clones this repo straight into the plugins folder. A
+# development checkout lives elsewhere and is linked in.
+managed() { [[ $repo == "$(cd "$plugins_dir" 2>/dev/null && pwd -P)/$PLUGIN_ID" ]]; }
+
+plugin_enabled() {
+  jq -e --arg id "$PLUGIN_ID" 'any(.plugins[]?; .id == $id)' "$config_home/omarchy/shell.json" >/dev/null 2>&1
+}
+
+cmd_install() {
+  command -v omarchy-shell >/dev/null || die "omarchy-shell not found; oma-project runs inside the Omarchy shell"
+  command -v jq >/dev/null || die "jq is required"
+
+  if ! managed; then
+    local link=$plugins_dir/$PLUGIN_ID
+    mkdir -p -- "$plugins_dir"
+    [[ ! -e $link || -L $link ]] || die "$link exists and is not a link; remove it with: omarchy plugin remove $PLUGIN_ID"
+    ln -sfn -- "$repo" "$link"
+    echo "linked $link"
+  fi
+
+  # The shell has to notice the plugin before it can be enabled, and a rescan
+  # can take longer than the IPC timeout allows.
+  if ! plugin_enabled; then
+    local attempt
+    OMARCHY_SHELL_IPC_TIMEOUT=10s omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+    for attempt in 1 2 3 4 5; do
+      omarchy plugin enable "$PLUGIN_ID" 2>/dev/null && break
+      sleep 1
+    done
+    plugin_enabled || die "could not enable the plugin; try: omarchy plugin enable $PLUGIN_ID"
+  fi
+
+  mkdir -p -- "${cli_link%/*}"
+  if [[ ! -e $cli_link || -L $cli_link ]]; then
+    ln -sfn -- "$self" "$cli_link"
+    echo "linked $cli_link"
+  else
+    echo "left $cli_link alone; it is not a link"
+  fi
+
+  [[ -f $hypr_file ]] || echo "bind the launch key with: $NAME setup"
+}
+
+cmd_uninstall() {
+  if hypr_file_is_ours; then
+    rm -f -- "$hypr_file"
+    echo "removed $hypr_file"
+    local main=$hypr_dir/hyprland.lua
+    if [[ -f $main ]] && grep -qF -- "$hypr_require" "$main"; then
+      grep -vF -- "$hypr_require" "$main" >"$main.$$" && cat -- "$main.$$" >"$main"
+      rm -f -- "$main.$$"
+      echo "removed $hypr_require from $main"
+    fi
+    hyprctl reload >/dev/null 2>&1 || true
+  fi
+
+  if [[ -L $cli_link && $(readlink -f -- "$cli_link") == "$self" ]]; then
+    rm -f -- "$cli_link"
+    echo "removed $cli_link"
+  fi
+
+  if managed; then
+    echo "remove the plugin itself with: omarchy plugin remove $PLUGIN_ID"
+  else
+    plugin_enabled && omarchy plugin disable "$PLUGIN_ID"
+    local link=$plugins_dir/$PLUGIN_ID
+    if [[ -L $link ]]; then
+      rm -f -- "$link"
+      echo "removed $link"
+      omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+    fi
+  fi
+  echo "your settings stay in $config_dir"
+}
+
+# --- Config command and doctor ----------------------------------------------
+
+# start-mode <search|shortcuts>: what the "?" list calls to change how the
+# launcher opens. It edits "startMode" in the config file, in place, and puts
+# the file back as it was if the result does not parse.
+cmd_start_mode() {
+  local mode=${1:-} before
+  [[ $mode == search || $mode == shortcuts ]] || die "usage: $NAME start-mode <search|shortcuts>"
+  if [[ ! -e $config_file ]]; then
+    mkdir -p -- "$config_dir"
+    cp -- "$repo/config.example.jsonc" "$config_file"
+  fi
+  before=$(<"$config_file")
+  if grep -qE '^[[:space:]]*"startMode"[[:space:]]*:' "$config_file"; then
+    sed -i -E "s/^([[:space:]]*\"startMode\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\\1\"$mode\"/" "$config_file"
+  else
+    sed -i -E "0,/\{/s//{\n  \"startMode\": \"$mode\",/" "$config_file"
+  fi
+  if ! read_user_config >/dev/null 2>&1; then
+    printf '%s\n' "$before" >"$config_file"
+    die "could not set startMode in $config_file"
+  fi
+}
+
+cmd_config() {
+  case ${1:-edit} in
+  path) echo "$config_file" ;;
+  defaults) cat -- "$repo/defaults.json" ;;
+  show)
+    load_config
+    jq '{ language: .lang, startMode, shortcutModifier, projectDirs, newProjectDir: .newDir, launchKey, appearance, keys, actions, ides, agents, templates }' <<<"$resolved"
+    ;;
+  edit)
+    if [[ ! -e $config_file ]]; then
+      mkdir -p -- "$config_dir"
+      cp -- "$repo/config.example.jsonc" "$config_file"
+      echo "created $config_file"
+    fi
+    if [[ -t 1 && -n ${EDITOR:-} ]]; then
+      exec $EDITOR "$config_file"
+    fi
+    exec omarchy-launch-editor "$config_file"
+    ;;
+  *) die "usage: $NAME config [edit|path|show|defaults]" ;;
+  esac
+}
+
+cmd_doctor() {
+  local rc=0 user unknown catalog
+  ok() { echo "  ok    $*"; }
+  bad() { echo "  FAIL  $*"; rc=1; }
+  note() { echo "  note  $*"; }
+
+  for tool in jq omarchy-shell xdg-terminal-exec uwsm-app; do
+    if command -v "$tool" >/dev/null; then ok "$tool"; else bad "$tool is missing"; fi
+  done
+  command -v lazygit >/dev/null || note "lazygit is not installed; its shortcut will only say so"
+
+  if plugin_enabled; then ok "plugin $PLUGIN_ID is enabled"; else bad "plugin is not enabled; run: $NAME install"; fi
+  if [[ -L $cli_link ]]; then ok "$cli_link"; else note "$cli_link is not linked; run: $NAME install"; fi
+
+  if [[ ! -e $config_file ]]; then
+    note "no config yet, using the defaults; create one with: $NAME config"
+  elif user=$(read_user_config 2>&1); then
+    ok "$config_file"
+    unknown=$(jq -r --slurpfile d "$repo/defaults.json" '(keys - ($d[0] | keys)) | join(", ")' <<<"${user:-{\}}")
+    [[ -z $unknown ]] || note "unknown settings are ignored: $unknown"
+    resolve "${user:-{\}}" safe >/dev/null 2>&1 || bad "a setting has the wrong shape; compare with: $NAME config defaults"
+  else
+    bad "$config_file does not parse: $user"
+  fi
+  for catalog in "$config_dir"/i18n/*.json; do
+    if jq -e 'type == "object"' "$catalog" >/dev/null 2>&1; then ok "$catalog"; else bad "$catalog is not a JSON object"; fi
+  done
+
+  load_config
+  ok "language: $(jq -r .lang <<<"$resolved")"
+  for dir in "${project_dirs[@]}"; do
+    if [[ -d $dir ]]; then ok "projects in $dir"; else bad "$dir does not exist"; fi
+  done
+  if hypr_file_is_ours; then
+    ok "launch key $launch_key ($hypr_file)"
+  else
+    note "no launch key bound; run: $NAME setup"
+  fi
+  return $rc
+}
+
+# --- Launcher ---------------------------------------------------------------
+
+# The lists that depend on what is installed: templates, agents and IDEs.
+# Templates and options whose programs are missing are left out, and so is a
+# template with a question that has no option left.
+installed_lists() {
+  jq -cn \
+    --argjson r "$resolved" \
+    --arg ides "$(list_ides)" \
+    --arg agents "$(list_agents)" \
+    --arg missing "$(missing_programs)" \
+    '($missing | split("\u001f")) as $absent
+    | def installed: all(.requires[]; IN($absent[]) | not);
+    {
+      templates: [$r.templates[] | select(installed)
+                  | .ask |= map(.options |= map(select(installed)))
+                  | select(all(.ask[]; (.options | length) > 0))
+                  | { id, name, glyph: .icon, detail: .group, askName,
+                      ask: [.ask[] | { id, label, options: [.options[] | { label, value }] }] }],
+      agents: [$agents | split("\n")[] | select(length > 0) | split("\t")
+               | { cmd: .[0], name: .[1], glyph: .[2], glyphFont: .[3], isDefault: (.[4] == "1") }],
+      ides: [$ides | split("\n")[] | select(length > 0) | split("\t")
+             | { cmd: .[0], name: .[1], glyph: .[2], isDefault: (.[3] == "1") }]
+    }'
+}
+
+# Sends those lists again to a launcher that is already open.
+cmd_update() {
+  local lists
+  load_config
+  lists=$(installed_lists)
+  omarchy-shell shell summon "$PLUGIN_ID" "$(jq -c '. + { update: true }' <<<"$lists")" >/dev/null 2>&1 || true
+}
+
+cmd_open() {
+  local projects payload start=${1:-} root roots=""
+  load_config
+  sync_hypr_file
+
+  projects=$(list_projects)
+  if [[ -z $projects ]]; then
+    # Nothing to list yet: offer to create the first project instead.
+    if jq -e '(.templates | length) > 0 and any(.actions[]; .id == "new")' <<<"$resolved" >/dev/null; then
+      start=new
+    else
+      notify "$(t notify.noProjects "${project_dirs[*]}")"
+      exit 0
+    fi
+  fi
+
+  for root in "${project_dirs[@]}"; do
+    [[ -d $root ]] && roots+=${roots:+$US}$root
+  done
+  load_defaults
+
+  payload=$(jq -cn \
+    --argjson r "$resolved" \
+    --arg self "$self" \
+    --arg home "$HOME" \
+    --arg editor "$default_editor" \
+    --arg agent "$default_agent" \
+    --arg projects "$projects" \
+    --argjson lists "$(installed_lists)" \
+    --arg start "$start" \
+    --arg newDir "$new_dir" \
+    --arg roots "$roots" \
+    --arg pins "$([[ -r $pins_file ]] && cat -- "$pins_file" || true)" \
+    '($pins | split("\n") | map(select(length > 0))) as $pinned
+    | $lists + {
+      trash: $r.trash,
+      startMode: $r.startMode,
+      shortcutModifier: $r.shortcutModifier,
+      self: $self,
+      home: $home,
+      start: $start,
+      newDir: $newDir,
+      roots: ($roots | split("\u001f")),
+      editor: $editor,
+      agent: $agent,
+      lang: $r.lang,
+      strings: $r.strings,
+      appearance: $r.appearance,
+      keys: $r.keys,
+      actions: $r.actions,
+      projects: [$projects | split("\n")[] | select(length > 0) | split("\t")
+                 | { name: .[0], glyph: .[1], detail: .[2], path: .[3], pinned: (.[3] | IN($pinned[])),
+                     opener: ($r.openers[.[2]] // "" | split(" ")[0] // "" | split("/") | last // "") }]
+    }')
+
+  # The interface is an Omarchy shell plugin, so it appears instantly and
+  # follows the theme. The launch key toggles it: pressed again, it closes.
+  if [[ $start == new ]]; then
+    [[ $(omarchy-shell shell summon "$PLUGIN_ID" "$payload" 2>/dev/null) == ok ]] || start=failed
+  elif ! plugin_enabled || ! omarchy-shell shell toggle "$PLUGIN_ID" "$payload" >/dev/null 2>&1; then
+    start=failed
+  fi
+  if [[ $start == failed ]]; then
+    notify "$(t notify.pluginInactive "$PLUGIN_ID")"
+    exit 1
+  fi
+  ((config_error)) && notify "$(t notify.configError)"
+  return 0
+}
+
+case ${1:-} in
+"" | new) use_user_path live ;;
+run | create | _update) use_user_path ;;
+esac
+
+case ${1:-} in
+"") cmd_open ;;
+new) cmd_open new ;;
+create)
+  shift
+  (($# >= 1)) || die "usage: $NAME create <template> [name] [id=value...]"
+  cmd_create "$@"
+  ;;
+_scaffold) cmd_scaffold ;;
+_update) cmd_update ;;
+start-mode) cmd_start_mode "${2:-}" ;;
+pin)
+  (($# == 2)) || die "usage: $NAME pin <path>"
+  cmd_pin "$2"
+  ;;
+list | --list)
+  load_config
+  list_projects
+  ;;
+run)
+  shift
+  (($# >= 2)) || die "usage: $NAME run <action> <path> [arg]"
+  run_action "$@"
+  ;;
+config)
+  shift
+  cmd_config "$@"
+  ;;
+setup) cmd_setup ;;
+install) cmd_install ;;
+uninstall) cmd_uninstall ;;
+doctor) cmd_doctor ;;
+*)
+  sed -n '2,14s/^# \{0,1\}//p' "$self" >&2
+  [[ $1 == -h || $1 == --help || $1 == help ]] || exit 1
+  ;;
+esac

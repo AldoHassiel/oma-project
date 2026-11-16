@@ -1,0 +1,551 @@
+{
+  "templates": {
+    "react-vite": {
+      "name": "React + Vite",
+      "icon": "f0708",
+      "group": "group.frontend",
+      "ask": [
+        {
+          "id": "language",
+          "label": "ask.language",
+          "options": [
+            {
+              "label": "TypeScript",
+              "value": "react-ts"
+            },
+            {
+              "label": "JavaScript",
+              "value": "react"
+            }
+          ]
+        },
+        {
+          "id": "pm",
+          "label": "ask.packageManager",
+          "options": [
+            {
+              "label": "pnpm",
+              "value": "pnpm create vite",
+              "requires": "pnpm"
+            },
+            {
+              "label": "npm",
+              "value": "npm create vite@latest --",
+              "requires": "npm"
+            },
+            {
+              "label": "bun",
+              "value": "bun create vite",
+              "requires": "bun"
+            },
+            {
+              "label": "yarn",
+              "value": "yarn create vite",
+              "requires": "yarn"
+            }
+          ]
+        }
+      ],
+      "command": "$pm \"$OMA_NEW_NAME\" --template $language",
+      "terminal": true,
+      "then": "editor"
+    },
+    "vite": {
+      "name": "Vite",
+      "icon": "f140b",
+      "group": "group.frontend",
+      "ask": [
+        {
+          "id": "pm",
+          "label": "ask.packageManager",
+          "options": [
+            {
+              "label": "pnpm",
+              "value": "pnpm create vite",
+              "requires": "pnpm"
+            },
+            {
+              "label": "npm",
+              "value": "npm create vite@latest --",
+              "requires": "npm"
+            },
+            {
+              "label": "bun",
+              "value": "bun create vite",
+              "requires": "bun"
+            },
+            {
+              "label": "yarn",
+              "value": "yarn create vite",
+              "requires": "yarn"
+            }
+          ]
+        }
+      ],
+      "command": "$pm \"$OMA_NEW_NAME\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "angular": {
+      "name": "Angular",
+      "icon": "e753",
+      "group": "group.frontend",
+      "ask": [
+        {
+          "id": "pm",
+          "label": "ask.packageManager",
+          "options": [
+            {
+              "label": "pnpm",
+              "value": "pnpm dlx @angular/cli@latest new --package-manager pnpm",
+              "requires": "pnpm"
+            },
+            {
+              "label": "npm",
+              "value": "npx -y @angular/cli@latest new --package-manager npm",
+              "requires": "npx"
+            },
+            {
+              "label": "bun",
+              "value": "bunx @angular/cli@latest new --package-manager bun",
+              "requires": "bun"
+            }
+          ]
+        }
+      ],
+      "command": "$pm \"$OMA_NEW_NAME\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "next": {
+      "name": "Next.js",
+      "icon": "e83e",
+      "group": "group.frontend",
+      "ask": [
+        {
+          "id": "pm",
+          "label": "ask.packageManager",
+          "options": [
+            {
+              "label": "pnpm",
+              "value": "pnpm create next-app",
+              "requires": "pnpm"
+            },
+            {
+              "label": "npm",
+              "value": "npx -y create-next-app@latest",
+              "requires": "npx"
+            },
+            {
+              "label": "bun",
+              "value": "bun create next-app",
+              "requires": "bun"
+            },
+            {
+              "label": "yarn",
+              "value": "yarn create next-app",
+              "requires": "yarn"
+            }
+          ]
+        }
+      ],
+      "command": "$pm \"$OMA_NEW_NAME\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "astro": {
+      "name": "Astro",
+      "icon": "f0463",
+      "group": "group.frontend",
+      "ask": [
+        {
+          "id": "pm",
+          "label": "ask.packageManager",
+          "options": [
+            {
+              "label": "pnpm",
+              "value": "pnpm create astro@latest",
+              "requires": "pnpm"
+            },
+            {
+              "label": "npm",
+              "value": "npm create astro@latest --",
+              "requires": "npm"
+            },
+            {
+              "label": "bun",
+              "value": "bun create astro@latest",
+              "requires": "bun"
+            },
+            {
+              "label": "yarn",
+              "value": "yarn create astro",
+              "requires": "yarn"
+            }
+          ]
+        }
+      ],
+      "command": "$pm \"$OMA_NEW_NAME\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "vanilla": {
+      "name": "HTML + CSS + JS",
+      "icon": "f031d",
+      "group": "group.frontend",
+      "skeleton": "vanilla",
+      "then": "editor"
+    },
+    "express": {
+      "name": "Express",
+      "icon": "f0399",
+      "group": "group.backend",
+      "skeleton": "express",
+      "ask": [
+        {
+          "id": "pm",
+          "label": "ask.packageManager",
+          "options": [
+            {
+              "label": "pnpm",
+              "value": "pnpm add",
+              "requires": "pnpm"
+            },
+            {
+              "label": "npm",
+              "value": "npm install",
+              "requires": "npm"
+            },
+            {
+              "label": "bun",
+              "value": "bun add",
+              "requires": "bun"
+            },
+            {
+              "label": "yarn",
+              "value": "yarn add",
+              "requires": "yarn"
+            }
+          ]
+        }
+      ],
+      "command": "cd \"$OMA_NEW_NAME\" && $pm express",
+      "terminal": true,
+      "then": "editor"
+    },
+    "fastapi": {
+      "name": "FastAPI",
+      "icon": "f140b",
+      "group": "group.backend",
+      "skeleton": "fastapi",
+      "ask": [
+        {
+          "id": "tool",
+          "label": "ask.environment",
+          "options": [
+            {
+              "label": "uv",
+              "value": "uv init --bare && uv add 'fastapi[standard]'",
+              "requires": "uv"
+            },
+            {
+              "label": "venv + pip",
+              "value": "python -m venv .venv && .venv/bin/pip install 'fastapi[standard]' && .venv/bin/pip freeze > requirements.txt",
+              "requires": "python"
+            }
+          ]
+        }
+      ],
+      "command": "cd \"$OMA_NEW_NAME\" && eval \"$tool\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "aspnet-api": {
+      "name": "ASP.NET Core Web API",
+      "icon": "f0aae",
+      "group": "group.backend",
+      "requires": "dotnet",
+      "ask": [
+        {
+          "id": "style",
+          "label": "ask.style",
+          "options": [
+            {
+              "label": "Controllers",
+              "value": "--use-controllers"
+            },
+            {
+              "label": "Minimal API",
+              "value": ""
+            }
+          ]
+        }
+      ],
+      "command": "dotnet new webapi -n \"$OMA_NEW_NAME\" -o \"$OMA_NEW_NAME\" $style",
+      "terminal": true,
+      "then": "editor"
+    },
+    "rails": {
+      "name": "Ruby on Rails",
+      "icon": "f0acf",
+      "group": "group.fullstack",
+      "requires": "rails",
+      "ask": [
+        {
+          "id": "db",
+          "label": "ask.database",
+          "options": [
+            {
+              "label": "SQLite",
+              "value": ""
+            },
+            {
+              "label": "PostgreSQL",
+              "value": "--database=postgresql"
+            },
+            {
+              "label": "MySQL",
+              "value": "--database=mysql"
+            }
+          ]
+        }
+      ],
+      "command": "rails new \"$OMA_NEW_NAME\" $db",
+      "terminal": true,
+      "then": "editor"
+    },
+    "laravel": {
+      "name": "Laravel",
+      "icon": "e73f",
+      "group": "group.fullstack",
+      "requires": "laravel",
+      "command": "laravel new \"$OMA_NEW_NAME\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "symfony": {
+      "name": "Symfony",
+      "icon": "e757",
+      "group": "group.fullstack",
+      "requires": "symfony",
+      "ask": [
+        {
+          "id": "kind",
+          "label": "ask.kind",
+          "options": [
+            {
+              "label": "opt.webapp",
+              "value": "--webapp"
+            },
+            {
+              "label": "opt.api",
+              "value": ""
+            }
+          ]
+        }
+      ],
+      "command": "symfony new $kind \"$OMA_NEW_NAME\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "phoenix": {
+      "name": "Phoenix",
+      "icon": "e860",
+      "group": "group.fullstack",
+      "requires": "mix",
+      "command": "mix phx.new \"$OMA_NEW_NAME\" --app \"$(printf %s \"$OMA_NEW_NAME\" | tr 'A-Z.-' 'a-z__')\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "python": {
+      "name": "Python",
+      "icon": "f0320",
+      "group": "group.minimal",
+      "skeleton": "python",
+      "ask": [
+        {
+          "id": "tool",
+          "label": "ask.environment",
+          "options": [
+            {
+              "label": "uv",
+              "value": "uv init --bare",
+              "requires": "uv"
+            },
+            {
+              "label": "venv",
+              "value": "python -m venv .venv",
+              "requires": "python"
+            },
+            {
+              "label": "opt.none",
+              "value": "true"
+            }
+          ]
+        }
+      ],
+      "command": "cd \"$OMA_NEW_NAME\" && eval \"$tool\"",
+      "then": "editor"
+    },
+    "javascript": {
+      "name": "JavaScript",
+      "icon": "f031e",
+      "group": "group.minimal",
+      "skeleton": "javascript",
+      "then": "editor"
+    },
+    "node": {
+      "name": "Node.js",
+      "icon": "f0399",
+      "group": "group.minimal",
+      "skeleton": "node",
+      "then": "editor"
+    },
+    "bun": {
+      "name": "Bun",
+      "icon": "e76f",
+      "group": "group.minimal",
+      "requires": "bun",
+      "command": "mkdir \"$OMA_NEW_NAME\" && cd \"$OMA_NEW_NAME\" && bun init -y",
+      "then": "editor"
+    },
+    "deno": {
+      "name": "Deno",
+      "icon": "e7c0",
+      "group": "group.minimal",
+      "requires": "deno",
+      "command": "deno init \"$OMA_NEW_NAME\"",
+      "then": "editor"
+    },
+    "rust": {
+      "name": "Rust",
+      "icon": "f1617",
+      "group": "group.minimal",
+      "requires": "cargo",
+      "ask": [
+        {
+          "id": "kind",
+          "label": "ask.kind",
+          "options": [
+            {
+              "label": "opt.binary",
+              "value": "--bin"
+            },
+            {
+              "label": "opt.library",
+              "value": "--lib"
+            }
+          ]
+        }
+      ],
+      "command": "cargo new $kind \"$OMA_NEW_NAME\"",
+      "then": "editor"
+    },
+    "go": {
+      "name": "Go",
+      "icon": "e627",
+      "group": "group.minimal",
+      "requires": "go",
+      "skeleton": "go",
+      "command": "cd \"$OMA_NEW_NAME\" && go mod init \"$OMA_NEW_NAME\"",
+      "then": "editor"
+    },
+    "zig": {
+      "name": "Zig",
+      "icon": "e8ef",
+      "group": "group.minimal",
+      "requires": "zig",
+      "command": "mkdir \"$OMA_NEW_NAME\" && cd \"$OMA_NEW_NAME\" && zig init",
+      "then": "editor"
+    },
+    "dotnet": {
+      "name": ".NET",
+      "icon": "e77f",
+      "group": "group.minimal",
+      "requires": "dotnet",
+      "ask": [
+        {
+          "id": "language",
+          "label": "ask.language",
+          "options": [
+            {
+              "label": "C#",
+              "value": "C#"
+            },
+            {
+              "label": "F#",
+              "value": "F#"
+            }
+          ]
+        }
+      ],
+      "command": "dotnet new console -lang \"$language\" -n \"$OMA_NEW_NAME\" -o \"$OMA_NEW_NAME\"",
+      "terminal": true,
+      "then": "editor"
+    },
+    "java": {
+      "name": "Java",
+      "icon": "e738",
+      "group": "group.minimal",
+      "requires": "java",
+      "skeleton": "java",
+      "then": "editor"
+    },
+    "php": {
+      "name": "PHP",
+      "icon": "e73d",
+      "group": "group.minimal",
+      "requires": "php",
+      "skeleton": "php",
+      "then": "editor"
+    },
+    "elixir": {
+      "name": "Elixir",
+      "icon": "e62d",
+      "group": "group.minimal",
+      "requires": "mix",
+      "command": "mix new \"$OMA_NEW_NAME\" --app \"$(printf %s \"$OMA_NEW_NAME\" | tr 'A-Z.-' 'a-z__')\"",
+      "then": "editor"
+    },
+    "ocaml": {
+      "name": "OCaml",
+      "icon": "e84e",
+      "group": "group.minimal",
+      "requires": "dune",
+      "command": "dune init proj \"$(printf %s \"$OMA_NEW_NAME\" | tr 'A-Z.-' 'a-z__')\" \"$OMA_NEW_NAME\"",
+      "then": "editor"
+    },
+    "clojure": {
+      "name": "Clojure",
+      "icon": "e768",
+      "group": "group.minimal",
+      "requires": "clojure",
+      "skeleton": "clojure",
+      "then": "editor"
+    },
+    "scala": {
+      "name": "Scala",
+      "icon": "e737",
+      "group": "group.minimal",
+      "requires": "scala-cli",
+      "skeleton": "scala",
+      "then": "editor"
+    },
+    "empty": {
+      "name": "template.empty",
+      "icon": "f024b",
+      "group": "group.minimal",
+      "command": "mkdir -p \"$OMA_NEW_NAME\"",
+      "git": false,
+      "then": "editor"
+    },
+    "godot": {
+      "name": "Godot",
+      "icon": "e65f",
+      "group": "group.game",
+      "requires": "godot",
+      "askName": false,
+      "command": "godot --project-manager"
+    }
+  }
+}
