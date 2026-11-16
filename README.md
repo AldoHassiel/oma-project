@@ -4,6 +4,8 @@ A keyboard-driven project launcher for [Omarchy](https://omarchy.org). Press a k
 
 _[Leer en español](README.es.md)_
 
+![oma-project listing projects with their technology icons](preview.png)
+
 - Lists the folders in `~/Projects` (or wherever you say) with an icon for the technology each one uses.
 - Follows your Omarchy theme and your machine's language.
 - Every key, colour, size, action, editor and technology can be changed from one settings file that updates never touch.

@@ -4,6 +4,8 @@ Lanzador de proyectos para [Omarchy](https://omarchy.org) que se maneja con el t
 
 *[Read in English](README.md)*
 
+![oma-project mostrando proyectos con el icono de su tecnología](preview.png)
+
 - Lista las carpetas de `~/Projects` (o las que indiques) con el icono de la tecnología de cada una.
 - Sigue el tema de Omarchy y el idioma de tu máquina.
 - Cada atajo, color, tamaño, acción, editor y tecnología se cambia desde un único archivo de ajustes que las actualizaciones nunca tocan.
