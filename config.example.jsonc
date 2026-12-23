@@ -63,6 +63,10 @@
   // remotes in the background, at most every "fetchEvery" minutes per project.
   // "git": { "status": true, "fetch": true, "fetchEvery": 5 },
 
+  // Switching GitHub accounts (the "u" key) also changes the author of your
+  // commits; each account's author is kept in this file.
+  // "github": { "switchAuthor": true, "authorsFile": "~/.config/oma-project/authors.conf" },
+
   // Deleting a project (the "d" key) moves it to the trash; false deletes it for good.
   // "trash": true,
 

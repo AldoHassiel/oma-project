@@ -8,7 +8,12 @@
 #                                     Run an action on a project
 #   oma-project create <template> <name> [--ttl=24h] [id=value...]
 #                                     Create a project; --ttl makes it temporary
-#   oma-project clone <owner/name>    Clone a GitHub repository as a project
+#   oma-project clone <repository> [--ttl=24h]
+#                                     Clone a URL or a GitHub owner/name as a project
+#   oma-project pull | push <path>    Bring or send a project's commits
+#   oma-project temp <path> [24h]     Make a project temporary
+#   oma-project account [login]       List the GitHub accounts, or switch to one
+#   oma-project login                 Add a GitHub account
 #   oma-project keep <path>           Keep a temporary project for good
 #   oma-project purge                 Remove the temporary projects that expired
 #   oma-project config [edit|path|show|defaults]
@@ -98,7 +103,12 @@ use_user_path() {
       refresh_user_path
       read -r after <"$path_file" || true
       if [[ $live == live && -n $after && $after != "$before" ]]; then
-        sleep 0.5 # let the launcher finish opening first
+        # An update is only for a launcher on screen, so let the run that opens
+        # it finish first.
+        for _ in {1..100}; do
+          kill -0 "$$" 2>/dev/null || break
+          sleep 0.1
+        done
         "$self" _update
       fi
     ) >/dev/null 2>&1 &
@@ -402,17 +412,27 @@ git_state() {
   done
 }
 
-# git_fetch <path>: asks the remote what is new, without ever asking the user
-# anything, and prints the project's line. Only what git knows of the remote
-# changes, never the branch or the files.
-git_fetch() {
-  local path=$1 ssh
+# git_net <path> <seconds> <git arguments>: git with a remote, without ever
+# asking the user anything. One at a time in each project. Prints what git says,
+# in English.
+git_net() {
+  local path=$1 limit=$2 ssh
+  shift 2
   ssh=${GIT_SSH_COMMAND:-$(quiet_git "$path" config core.sshCommand || echo ssh)}
-  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS_REQUIRE=never GCM_INTERACTIVE=never \
-    GIT_SSH_COMMAND="$ssh -o BatchMode=yes" GIT_CEILING_DIRECTORIES=${path%/*} \
-    timeout 60 git -c core.fsmonitor=false -c 'credential.https://github.com.helper=!gh auth git-credential' \
-    -C "$path" fetch --quiet --no-recurse-submodules --no-auto-maintenance </dev/null >/dev/null 2>&1 || return 0
-  git_state "$path"
+  (
+    flock -w 90 8
+    LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS_REQUIRE=never GCM_INTERACTIVE=never \
+      GIT_SSH_COMMAND="$ssh -o BatchMode=yes" GIT_CEILING_DIRECTORIES=${path%/*} \
+      timeout "$limit" git -c core.fsmonitor=false -c 'credential.https://github.com.helper=!gh auth git-credential' \
+      -C "$path" "$@" </dev/null 2>&1
+  ) 8<"$path/.git"
+}
+
+# git_fetch <path>: asks the remote what is new and prints the project's line.
+# Only what git knows of the remote changes, never the branch or the files.
+git_fetch() {
+  git_net "$1" 60 fetch --quiet --no-recurse-submodules --no-auto-maintenance >/dev/null || return 0
+  git_state "$1"
 }
 
 # save_git_state <lines> [merge]: "merge" keeps the projects not in the lines.
@@ -464,6 +484,115 @@ cmd_git() {
   [[ -z $lines ]] || save_git_state "$lines" merge
 }
 
+# Why git could not talk to a remote, from what it said.
+net_error() {
+  case $1 in
+  *"[remote rejected]"*) echo rejected ;;
+  *"[rejected]"*) echo behind ;;
+  *403* | *"ermission denied"* | *"uthentication failed"* | *"could not read "* | *"epository not found"*) echo denied ;;
+  *) echo failed ;;
+  esac
+}
+
+# git_pull <path>: prints how it went, as the end of a "sync.*" text. Whatever
+# goes wrong, the branch and the files are left as they were.
+git_pull() {
+  local path=$1 out ahead behind how branch
+  quiet_git "$path" rev-parse --verify --quiet '@{u}' >/dev/null || { echo noUpstream; return; }
+  out=$(git_net "$path" 120 fetch --quiet --no-recurse-submodules) || { net_error "$out"; return; }
+  # A clone of what was an empty repository has no commit of its own yet.
+  read -r ahead behind < <(quiet_git "$path" rev-list --left-right --count 'HEAD...@{u}' || echo 0 1)
+  ((behind)) || { echo upToDate; return; }
+  if ((!ahead)); then
+    if quiet_git "$path" merge --quiet --ff-only '@{u}' >/dev/null </dev/null; then echo pulled; else echo dirty; fi
+    return
+  fi
+
+  # Both sides have commits: join them the way the user's git pulls, if it was
+  # ever told how.
+  [[ -z $(quiet_git "$path" status --porcelain --untracked-files=no) ]] || { echo dirty; return; }
+  branch=$(quiet_git "$path" symbolic-ref --short HEAD) || branch=""
+  how=$(quiet_git "$path" config "branch.$branch.rebase" || quiet_git "$path" config pull.rebase) || how=""
+  case ${how,,} in
+  "" | false | no | off | 0)
+    [[ -n $how || $(quiet_git "$path" config pull.ff) == @(true|false) ]] || { echo diverged; return; }
+    GIT_EDITOR=true quiet_git "$path" merge --quiet --no-edit '@{u}' >/dev/null </dev/null && { echo pulled; return; }
+    quiet_git "$path" merge --abort || true
+    ;;
+  *)
+    how=--no-rebase-merges
+    [[ $(quiet_git "$path" config pull.rebase) == m* ]] && how=--rebase-merges
+    GIT_EDITOR=true quiet_git "$path" rebase --quiet "$how" '@{u}' >/dev/null </dev/null && { echo pulled; return; }
+    quiet_git "$path" rebase --abort || true
+    ;;
+  esac
+  echo conflict
+}
+
+# git_push <path>: likewise. Never forces; a new branch is made to follow the
+# one it creates.
+git_push() {
+  local path=$1 out ahead branch remote
+  local -a to=()
+  quiet_git "$path" rev-parse --verify --quiet HEAD >/dev/null || { echo uncommitted; return; }
+  if quiet_git "$path" rev-parse --verify --quiet '@{u}' >/dev/null; then
+    ahead=$(quiet_git "$path" rev-list --count '@{u}..HEAD')
+  else
+    branch=$(quiet_git "$path" symbolic-ref --short HEAD) || { echo noUpstream; return; }
+    remote=$(quiet_git "$path" remote | awk 'NR == 1 { r = $0 } $0 == "origin" { r = $0 } END { print r }')
+    ahead=$(quiet_git "$path" rev-list --count HEAD --not --remotes)
+    to=(--set-upstream "$remote" "$branch")
+  fi
+  if ((!ahead)); then
+    if [[ -n $(quiet_git "$path" status --porcelain) ]]; then echo uncommitted; else echo nothing; fi
+    return
+  fi
+  if out=$(git_net "$path" 300 push "${to[@]}"); then
+    echo pushed
+    return
+  fi
+  out=$(net_error "$out")
+  # Learn what is missing, so that it shows as something to pull.
+  [[ $out != behind ]] || git_net "$path" 60 fetch --quiet --no-recurse-submodules >/dev/null || true
+  echo "$out"
+}
+
+# git_sync <pull|push> <path>: prints how it went.
+git_sync() {
+  local path=$2 file
+  [[ -e $path/.git ]] && quiet_git "$path" rev-parse --git-dir >/dev/null || { echo noRepo; return; }
+  [[ -n $(quiet_git "$path" remote) ]] || { echo noRemote; return; }
+  for file in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+    file=$(quiet_git "$path" rev-parse --git-path "$file")
+    [[ $file == /* ]] || file=$path/$file
+    [[ ! -e $file ]] || { echo busy; return; }
+  done
+  "git_$1" "$path"
+}
+
+# _sync <pull|push> <path>: for the launcher. The project's new state, then a
+# line with "=" and how it went.
+cmd_sync_live() {
+  local how line
+  how=$(git_sync "$1" "$2")
+  line=$(git_state "$2")
+  if [[ -n $line ]]; then
+    printf '%s\n' "$line"
+    save_git_state "$line" merge
+  fi
+  echo "=$how"
+}
+
+cmd_sync() {
+  local path how
+  path=$(cd -- "$2" 2>/dev/null && pwd) || die "$2 does not exist"
+  load_config
+  how=$(cmd_sync_live "$1" "$path" | sed -n 's/^=//p')
+  t "sync.$how"
+  echo
+  [[ $how == @(pulled|pushed|upToDate|nothing) ]]
+}
+
 # --- GitHub --------------------------------------------------------------------
 
 # Sets github_repo to the lowercase owner/name a remote's address points to on
@@ -479,15 +608,18 @@ github_name() {
   github_repo=${github_repo,,}
 }
 
-# Every repository the account signed in to gh can see: its own, those it
+# Every repository the active account of gh can see: its own, those it
 # collaborates on and its organizations'. Prints one JSON object per line: the
 # saved list first, so it shows at once, then the fresh one or an error
 # ("missing": no gh; "auth": signed out; "failed": no answer).
 cmd_github() {
-  local path url local_repos="" fresh error
+  local path url token key local_repos="" work
   load_config
   command -v gh >/dev/null || { echo '{"error":"missing"}'; return 0; }
-  gh auth token --hostname github.com >/dev/null 2>&1 || { echo '{"error":"auth"}'; return 0; }
+  token=$(gh auth token --hostname github.com 2>/dev/null) && [[ -n $token ]] || { echo '{"error":"auth"}'; return 0; }
+  # Tells whose list the saved one is without asking GitHub.
+  key=$(sha256sum <<<"$token")
+  key=${key:0:16}
 
   # Those already cloned, told by their remote and not by the folder's name.
   find_projects
@@ -498,30 +630,180 @@ cmd_github() {
     [[ -n $github_repo ]] && local_repos+=$github_repo$'\t'$path$'\n'
   done
 
-  if [[ -s $github_file ]]; then print_github true "$local_repos" 2>/dev/null || true; fi
+  if [[ -s $github_file ]]; then print_github true "$local_repos" "$key" 2>/dev/null || true; fi
 
   mkdir -p -- "${github_file%/*}"
-  error=$(mktemp)
-  if fresh=$(GH_PROMPT_DISABLED=1 timeout 60 gh api --paginate --hostname github.com \
-    'user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member' \
-    --jq '.[] | { full_name, private, pushed_at }' 2>"$error") &&
-    (umask 077 && jq -cs 'map({ repo: .full_name, private, pushed: (.pushed_at // "") })
-      | unique_by(.repo) | sort_by(.pushed) | reverse' <<<"$fresh" >"$github_file.$$") &&
+  work=$(mktemp -d)
+  github_api user --jq .login >"$work/login" 2>/dev/null &
+  github_api --paginate 'user/orgs?per_page=100' --jq '.[].login' >"$work/orgs" 2>/dev/null &
+  if github_api --paginate 'user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member' \
+    --jq '.[] | { full_name, private, pushed_at }' >"$work/repos" 2>"$work/error" && wait &&
+    (umask 077 && jq -cs --arg key "$key" --rawfile login "$work/login" --rawfile orgs "$work/orgs" '
+      { key: $key, login: ($login | rtrimstr("\n")), orgs: ($orgs | split("\n") | map(select(length > 0)) | sort_by(ascii_downcase)),
+        repos: (map({ repo: .full_name, private, pushed: (.pushed_at // "") })
+          | unique_by(.repo) | sort_by(.pushed) | reverse) }' "$work/repos" >"$github_file.$$") &&
     mv -f -- "$github_file.$$" "$github_file"; then
-    print_github false "$local_repos"
-  elif grep -q 'HTTP 401' "$error"; then
+    print_github false "$local_repos" "$key"
+  elif grep -q 'HTTP 401' "$work/error"; then
     echo '{"error":"auth"}'
   else
     echo '{"error":"failed"}'
   fi
-  rm -f -- "$error"
+  wait
+  rm -rf -- "$work"
 }
 
-# print_github <cached> <cloned>
+github_api() { GH_PROMPT_DISABLED=1 timeout 60 gh api --hostname github.com "$@"; }
+
+# print_github <cached> <cloned> <key>: nothing if the list is of another account.
 print_github() {
-  jq -c --argjson cached "$1" --arg cloned "$2" '
+  jq -c --argjson cached "$1" --arg cloned "$2" --arg key "$3" '
     ($cloned | split("\n") | map(select(length > 0) | split("\t") | { key: .[0], value: .[1] }) | from_entries) as $paths
-    | { cached: $cached, repos: map(. + { path: ($paths[.repo | ascii_downcase] // "") }) }' "$github_file"
+    | select(type == "object" and .key == $key)
+    | { cached: $cached, login, orgs, cloned: $paths,
+        repos: (.repos | map(. + { path: ($paths[.repo | ascii_downcase] // "") })) }' "$github_file"
+}
+
+# --- GitHub accounts -------------------------------------------------------------
+
+# Switching accounts changes two things at once: the account gh and git use to
+# pull and push, and the author of new commits. Each account's author is kept
+# in a file, one per line: account|name|email.
+
+# The accounts signed in, one per line: 1 for the active one, a tab, its login.
+github_accounts() {
+  local out
+  out=$(gh auth status --hostname github.com --json hosts 2>/dev/null) || true
+  if ! jq -r '.hosts["github.com"] // [] | .[] | "\(if .active then 1 else 0 end)\t\(.login)"' <<<"${out:-x}" 2>/dev/null; then
+    # A gh from before --json.
+    gh auth status --hostname github.com 2>&1 | awk '
+      match($0, /account [^ ]+/) { login = substr($0, RSTART + 8, RLENGTH - 8) }
+      /Active account:/ { print ($NF == "true" ? 1 : 0) "\t" login }' || true
+  fi
+}
+
+authors_file() {
+  local file
+  file=$(jq -r .github.authorsFile <<<"$resolved")
+  printf '%s' "${file/#\~/$HOME}"
+}
+
+# author_of <login>: "name|email", or nothing.
+author_of() {
+  local file
+  file=$(authors_file)
+  [[ -r $file ]] || return 0
+  awk -F'|' -v login="${1,,}" 'tolower($1) == login { print $2 "|" $3; exit }' "$file"
+}
+
+# note_author <login> <name> <email>: unless it has one already.
+note_author() {
+  local file
+  file=$(authors_file)
+  [[ -n $1 && -n $3 && -z $(author_of "$1") ]] || return 0
+  mkdir -p -- "${file%/*}"
+  [[ -e $file ]] || (umask 077 && echo "# GitHub account|author's name|author's email" >"$file")
+  printf '%s|%s|%s\n' "$1" "${2//|/ }" "$3" >>"$file"
+}
+
+switches_author() { [[ $(jq -r .github.switchAuthor <<<"$resolved") == true ]]; }
+
+# Whoever is active keeps the author git has now.
+note_active_author() {
+  local active
+  switches_author || return 0
+  active=$(github_accounts | awk -F'\t' '$1 == 1 { print $2; exit }')
+  note_author "$active" "$(git config --global user.name || true)" "$(git config --global user.email || true)"
+}
+
+# find_author <login>: makes sure the account has an author. A new one gets its
+# name on GitHub and its noreply address, which GitHub counts as its own.
+find_author() {
+  local login=$1 token id name
+  [[ -z $(author_of "$login") ]] || return 0
+  token=$(gh auth token --hostname github.com --user "$login" 2>/dev/null) || return 1
+  IFS=$'\t' read -r id name < <(GH_TOKEN=$token github_api user --jq '"\(.id)\t\(.name // .login)"' 2>/dev/null) || return 1
+  [[ $id =~ ^[0-9]+$ ]] || return 1
+  note_author "$login" "$name" "$id+$login@users.noreply.github.com"
+}
+
+use_author() {
+  local author
+  author=$(author_of "$1")
+  [[ -n $author ]] || return 1
+  git config --global user.name "${author%%|*}" && git config --global user.email "${author#*|}"
+}
+
+# switch_account <login>: the author is found first, so that failing to leaves
+# everything as it was.
+switch_account() {
+  local login=$1
+  github_accounts | cut -f2 | grep -qxF -- "$login" || return 1
+  note_active_author
+  if switches_author; then find_author "$login" || return 1; fi
+  gh auth switch --hostname github.com --user "$login" >/dev/null 2>&1 || return 1
+  if switches_author; then use_author "$login"; fi
+}
+
+# _accounts [login]: the accounts as JSON for the launcher, after switching to
+# one when it is given.
+cmd_accounts() {
+  local active login author rows=""
+  load_config
+  command -v gh >/dev/null || { echo '{"error":"missing"}'; return 0; }
+  if [[ -n ${1:-} ]] && ! switch_account "$1"; then
+    echo '{"error":"switch"}'
+    return 0
+  fi
+  while IFS=$'\t' read -r active login; do
+    if ((active)); then
+      author="$(git config --global user.name || true)|$(git config --global user.email || true)"
+    else
+      author=$(author_of "$login")
+    fi
+    rows+=$active$'\t'$login$'\t'$author$'\n'
+  done < <(github_accounts)
+  jq -cn --arg rows "$rows" '{ accounts: [$rows | split("\n")[] | select(length > 0) | split("\t")
+    | { active: (.[0] == "1"), login: .[1],
+        author: (.[2] // "" | split("|") | if (.[1] // "") == "" then "" else "\(.[0]) <\(.[1])>" end) }] }'
+}
+
+cmd_account() {
+  local out
+  out=$(cmd_accounts "${1:-}")
+  load_config
+  if jq -e .error <<<"$out" >/dev/null; then
+    t "$(jq -r 'if .error == "missing" then "github.missing" else "accounts.failed" end' <<<"$out")" >&2
+    echo >&2
+    return 1
+  fi
+  jq -r '.accounts[] | "\(if .active then "*" else " " end) \(.login)\t\(.author)"' <<<"$out"
+}
+
+# login: signs in to one more account, in a terminal, and leaves it active with
+# its author.
+cmd_login() {
+  load_config
+  command -v gh >/dev/null || { notify "$(t notify.notInstalled gh)"; exit 1; }
+  exec setsid uwsm-app -- xdg-terminal-exec --app-id="org.omarchy.$NAME" -e env "PATH=$PATH" "$self" _login
+}
+
+cmd_login_here() {
+  local login=""
+  load_config
+  note_active_author
+  if gh auth login --hostname github.com --git-protocol https --web; then
+    login=$(github_api user --jq .login 2>/dev/null) || login=""
+  fi
+  echo
+  if [[ -z $login ]] || { switches_author && ! { find_author "$login" && use_author "$login"; }; }; then
+    t accounts.failed
+  else
+    t accounts.added "$login"
+    if switches_author; then printf '\n%s <%s>' "$(git config --global user.name)" "$(git config --global user.email)"; fi
+  fi
+  printf '\n\n%s\n' "$(t accounts.close)"
+  read -n1 -rs || true
 }
 
 # Omarchy's default editor and agent, asked for once per run.
@@ -966,25 +1248,69 @@ cmd_scaffold() {
   esac
 }
 
-# clone <owner/name>: into the new projects folder, in a terminal that shows how
-# it goes. From there on it is like any new project: `_scaffold` opens it.
-clone_command='gh repo clone "$OMA_CLONE_REPO" "$OMA_NEW_PATH"'
+# clone_source <text>: reads a repository's address the way people have it at
+# hand: a URL, also one copied from inside the repository's page, or a GitHub
+# owner/name. Sets clone_name, and clone_repo (on GitHub) or clone_url.
+# `repository` in lib/search.js reads the same.
+clone_name="" clone_repo="" clone_url=""
+clone_source() {
+  local text=$1
+  local hub='^((https?|ssh|git)://)?([^/@[:space:]]+@)?(www\.)?github\.com[:/]+([A-Za-z0-9][A-Za-z0-9_-]*)/([A-Za-z0-9._-]+)([/?#][^[:space:]]*)?$'
+  clone_name="" clone_repo="" clone_url=""
+  if [[ $text =~ ^([A-Za-z0-9][A-Za-z0-9_-]*)/([A-Za-z0-9._-]+)$ ]]; then
+    clone_name=${BASH_REMATCH[2]%.git} clone_repo=${BASH_REMATCH[1]}/$clone_name
+  elif [[ $text =~ $hub ]]; then
+    clone_name=${BASH_REMATCH[6]%.git} clone_repo=${BASH_REMATCH[5]}/$clone_name
+  else
+    text=${text%%[?#]*}
+    text=${text%%/-/*}
+    text=${text%/}
+    [[ ! $text =~ (^|[/@.])github\.com[:/] ]] || return 1
+    [[ $text =~ ^(https?|ssh|git)://[^/[:space:]]+/[^[:space:]]+$ ||
+      $text =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9.-]+:[^[:space:]]+$ ]] || return 1
+    clone_url=$text
+    clone_name=${text##*[/:]}
+    clone_name=${clone_name%.git}
+  fi
+  [[ $clone_name =~ ^[A-Za-z0-9_.][A-Za-z0-9._-]*$ && $clone_name != . && $clone_name != .. ]]
+}
+
+# clone <repository> [--ttl=24h]: into the new projects folder, in a terminal
+# that shows how it goes. From there on it is like any new project: `_scaffold`
+# opens it, and makes it temporary when it is given a time.
+clone_command='if [[ -n $OMA_CLONE_REPO ]]; then gh repo clone "$OMA_CLONE_REPO" "$OMA_NEW_PATH"; else git clone -- "$OMA_CLONE_URL" "$OMA_NEW_PATH"; fi'
 cmd_clone() {
-  local source=$1 name=${1##*/} path
-  [[ $source =~ ^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$ && $name != . && $name != .. ]] ||
-    die "clone: not a GitHub repository: $source"
+  local path ttl=""
+  clone_source "$1" || die "clone: not a repository: $1"
   load_config
-  command -v gh >/dev/null || { notify "$(t notify.notInstalled gh)"; exit 1; }
-  path=$new_dir/$name
+  case ${2:-} in
+  --ttl) ttl=$(ttl_seconds "$temp_ttl" || echo 86400) ;;
+  --ttl=*) ttl=$(ttl_seconds "${2#--ttl=}" || ttl_seconds "$temp_ttl" || echo 86400) ;;
+  esac
+  # A public repository needs no account.
+  if [[ -n $clone_repo ]] && ! gh auth token --hostname github.com >/dev/null 2>&1; then
+    clone_url=https://github.com/$clone_repo.git clone_repo=""
+  fi
+  path=$new_dir/$clone_name
   if [[ -e $path ]]; then
-    notify "$(t new.exists "$name")"
+    notify "$(t new.exists "$clone_name")"
     exit 1
   fi
   mkdir -p -- "$new_dir"
   exec setsid uwsm-app -- xdg-terminal-exec --dir="$new_dir" --app-id="org.omarchy.$NAME" \
-    -e env "PATH=$PATH" "OMA_NEW_NAME=$name" "OMA_NEW_PATH=$path" "OMA_NEW_DIR=$new_dir" \
-    "OMA_NEW_COMMAND=$clone_command" OMA_NEW_THEN=editor OMA_NEW_GIT=false OMA_NEW_TERMINAL=true \
-    "OMA_NEW_FAILED=$(t github.cloneFailed)" "OMA_CLONE_REPO=$source" "$self" _scaffold
+    -e env "PATH=$PATH" "OMA_NEW_NAME=$clone_name" "OMA_NEW_PATH=$path" "OMA_NEW_DIR=$new_dir" \
+    "OMA_NEW_COMMAND=$clone_command" OMA_NEW_THEN=editor OMA_NEW_GIT=false OMA_NEW_TERMINAL=true "OMA_NEW_TTL=$ttl" \
+    "OMA_NEW_FAILED=$(t github.cloneFailed)" "OMA_CLONE_URL=$clone_url" "OMA_CLONE_REPO=$clone_repo" "$self" _scaffold
+}
+
+# temp <path> [24h]: a project that was going to stay becomes temporary.
+cmd_temp() {
+  local path seconds
+  load_config
+  path=$(cd -- "$1" 2>/dev/null && pwd) || die "$1 does not exist"
+  in_projects_folder "$path" || die "temp: $path is not in a projects folder"
+  seconds=$(ttl_seconds "${2:-$temp_ttl}") || die "temp: not a duration: ${2:-$temp_ttl}"
+  temp_add "$path" "$seconds"
 }
 
 # --- Hyprland binding -------------------------------------------------------
@@ -1321,7 +1647,7 @@ cmd_open() {
 
 case ${1:-} in
 "" | new) use_user_path live ;;
-run | create | clone | _update | _git | _github) use_user_path ;;
+run | create | clone | pull | push | account | login | _login | _update | _git | _github | _sync | _accounts) use_user_path ;;
 esac
 
 case ${1:-} in
@@ -1333,9 +1659,22 @@ create)
   cmd_create "$@"
   ;;
 clone)
-  (($# == 2)) || die "usage: $NAME clone <owner/name>"
-  cmd_clone "$2"
+  (($# == 2 || $# == 3)) || die "usage: $NAME clone <url | owner/name> [--ttl=24h]"
+  cmd_clone "$2" "${3:-}"
   ;;
+pull | push)
+  (($# == 2)) || die "usage: $NAME $1 <path>"
+  cmd_sync "$1" "$2"
+  ;;
+temp)
+  (($# == 2 || $# == 3)) || die "usage: $NAME temp <path> [24h]"
+  cmd_temp "$2" "${3:-}"
+  ;;
+account) cmd_account "${2:-}" ;;
+login) cmd_login ;;
+_login) cmd_login_here ;;
+_sync) cmd_sync_live "$2" "$3" ;;
+_accounts) cmd_accounts "${2:-}" ;;
 _git) cmd_git "${2:-}" ;;
 _git-state)
   shift
@@ -1376,7 +1715,7 @@ install) cmd_install ;;
 uninstall) cmd_uninstall ;;
 doctor) cmd_doctor ;;
 *)
-  sed -n '2,19s/^# \{0,1\}//p' "$self" >&2
+  sed -n '2,24s/^# \{0,1\}//p' "$self" >&2
   [[ $1 == -h || $1 == --help || $1 == help ]] || exit 1
   ;;
 esac

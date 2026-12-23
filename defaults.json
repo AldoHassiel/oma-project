@@ -24,6 +24,10 @@
     "fetch": true,
     "fetchEvery": 5
   },
+  "github": {
+    "switchAuthor": true,
+    "authorsFile": "~/.config/oma-project/authors.conf"
+  },
   "trash": true,
   "launchKey": "SUPER + ALT + P",
   "startMode": "search",
@@ -127,6 +131,18 @@
     },
     "github": {
       "key": "G",
+      "footer": false
+    },
+    "accounts": {
+      "key": "u",
+      "footer": false
+    },
+    "pull": {
+      "key": "L",
+      "footer": false
+    },
+    "push": {
+      "key": "P",
       "footer": false
     },
     "pin": {

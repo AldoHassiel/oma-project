@@ -105,6 +105,8 @@ def ttl_ok: type == "string" and test("^[0-9]{1,6}[mhdw]$") and (test("^0+[mhdw]
     git: { status: ($cfg.git.status != false),
            fetch: ($cfg.git.status != false and $cfg.git.fetch != false),
            fetchEvery: ($cfg.git.fetchEvery | if type == "number" and . >= 0 then floor else 5 end) },
+    github: { switchAuthor: ($cfg.github.switchAuthor != false),
+              authorsFile: ($cfg.github.authorsFile | if type == "string" and . != "" then . else "~/.config/oma-project/authors.conf" end) },
     startMode: (if $cfg.startMode == "shortcuts" then "shortcuts" else "search" end),
     shortcutModifier: ($cfg.shortcutModifier // "" | tostring),
     launchKey: ($cfg.launchKey // "" | tostring) } as $resolved

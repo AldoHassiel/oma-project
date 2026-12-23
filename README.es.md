@@ -35,8 +35,10 @@ Desde una copia del repositorio: `bin/oma-project install && oma-project setup`.
 | `g` | lazygit en el proyecto |
 | `n` | Proyecto nuevo desde una plantilla |
 | `N` | Proyecto temporal: como `n`, pero se borra solo (a las 24 h por defecto) |
-| `K` | Conservar un proyecto temporal |
-| `G` | Tus repositorios de GitHub: clonar uno, o abrirlo si ya lo tienes |
+| `K` | Conservar un proyecto temporal, o hacer temporal cualquier otro |
+| `G` | Repositorios de GitHub: clonar uno tuyo, o cualquiera por su URL |
+| `L` / `P` | Traer / subir los commits del proyecto, sin salir del lanzador |
+| `u` | Cambiar o añadir una cuenta de GitHub |
 | `p` | Fijar o soltar el proyecto; los fijados van primero |
 | `d` | Borrar el proyecto (a la papelera), tras escribir su nombre |
 | `r` / `R` | Carpeta de proyectos en una terminal / en el gestor de archivos |
@@ -46,7 +48,11 @@ Desde una copia del repositorio: `bin/oma-project install && oma-project setup`.
 | `↑` `↓` `Tab` `Ctrl+p` `Ctrl+n` | Moverse |
 | `Esc` | De la búsqueda a los atajos, y de los atajos a cerrar |
 
-El pie solo muestra los atajos esenciales; `?` abre la lista completa, y desde ella `Enter` ejecuta el que elijas.
+El pie solo muestra los atajos esenciales; `?` abre la lista completa, y desde ella `Enter` ejecuta el que elijas. Escribe en ella para buscar por lo que hace un atajo o algo relacionado («papelera» encuentra el de borrar).
+
+Ninguna búsqueda necesita las palabras exactas: dan igual los acentos, los espacios y las erratas pequeñas.
+
+Las listas dan la vuelta: tras la última fila viene la primera, y al revés.
 
 El lanzador se abre en modo búsqueda: lo que escribes filtra la lista y `Enter` abre el proyecto. Los atajos de una letra se usan tras pulsar `Esc`, o directamente con `Alt` (`Alt+t`, `Alt+n`). Si prefieres que se abra con los atajos activos, pon `"startMode": "shortcuts"` o cámbialo desde la lista de `?`. La tecla de lanzamiento también lo cierra.
 
@@ -62,7 +68,11 @@ Cada proyecto muestra a la derecha lo que tiene pendiente, y nada si está al d�
 
 El lanzador se abre al instante con el último estado conocido y lo actualiza mientras está abierto. La consulta a los remotos es un `git fetch` en segundo plano: nunca cambia tu rama ni tus archivos.
 
-`G` lista los repositorios que ve tu cuenta de `gh`, los tuyos y los de tus organizaciones y colaboraciones. `Enter` clona el seleccionado en tu carpeta de proyectos y lo abre en el editor.
+`L` trae y `P` sube los commits sin abrir el proyecto, y el resultado aparece bajo su nombre. Nunca fuerzan nada: si hay conflictos, o tus cambios lo impiden, el proyecto queda como estaba y se explica por qué. Los commits se hacen en el proyecto.
+
+`G` lista los repositorios que ve tu cuenta de `gh`, los tuyos y los de tus organizaciones y colaboraciones; `←` `→` muestran un dueño cada vez. `Enter` clona el seleccionado en tu carpeta de proyectos y lo abre en el editor, y `Alt+Enter` lo clona como proyecto temporal. Para clonar cualquier otro repositorio, pega ahí su URL, o directamente sobre la lista de proyectos.
+
+`u` cambia de cuenta de GitHub o inicia sesión con otra. Cambia la cuenta con la que traes y subes y, con ella, el autor de tus commits. Ver [CONFIG.es.md](CONFIG.es.md#github).
 
 ## Ajustes
 
@@ -125,7 +135,7 @@ Las teclas se escriben `t`, `Return`, `Escape`, `Tab`, `Space`, `F2`, `Ctrl+p`, 
 
 ### Acciones
 
-Las acciones incluidas son `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `github`, `pin`, `delete`, `root-terminal`, `root-files`, `config` y `help`. En cualquiera puedes poner `key` (una tecla o una lista), `label`, `footer: false` para ocultar su ayuda o `enabled: false` para desactivarla.
+Las acciones incluidas son `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `temp`, `github`, `accounts`, `pull`, `push`, `pin`, `keep`, `delete`, `root-terminal`, `root-files`, `config` y `help`. En cualquiera puedes poner `key` (una tecla o una lista), `label`, `footer: false` para ocultar su ayuda o `enabled: false` para desactivarla.
 
 Con `command` la acción ejecuta ese comando en su lugar, y así también se añaden acciones nuevas. El comando corre con `bash` en la carpeta del proyecto, con `OMA_PROJECT_PATH` y `OMA_PROJECT_NAME` definidas. Con `"terminal": true` corre dentro de una terminal.
 
@@ -202,7 +212,7 @@ El lanzador usa el idioma configurado en Omarchy o, si no elegiste ninguno, el d
 
 La interfaz se queda cargada en el shell para abrirse al instante. Si una actualización cambia su aspecto y no lo ves, ejecuta `omarchy restart shell`.
 
-Las pruebas se ejecutan con `tests/run.sh`.
+Las pruebas se ejecutan con `tests/run.sh`, `tests/git.sh`, `tests/sync.sh` y `tests/search.sh`; no dependen unas de otras.
 
 ## Desinstalar
 

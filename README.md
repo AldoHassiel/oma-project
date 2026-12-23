@@ -35,8 +35,10 @@ From a checkout instead: `bin/oma-project install && oma-project setup`.
 | `g`                             | lazygit in the project                                             |
 | `n`                             | New project from a template                                        |
 | `N`                             | Temporary project: like `n`, but it removes itself (after 24 h by default) |
-| `K`                             | Keep a temporary project for good                                  |
-| `G`                             | Your GitHub repositories: clone one, or open it if you already have it |
+| `K`                             | Keep a temporary project for good, or make any project temporary   |
+| `G`                             | GitHub repositories: clone one of yours, or any by its URL         |
+| `L` / `P`                       | Pull / push the project's commits, with the launcher open          |
+| `u`                             | Switch or add a GitHub account                                     |
 | `p`                             | Pin or unpin the project; pinned ones come first                   |
 | `d`                             | Delete the project (to the trash), after typing its name           |
 | `r` / `R`                       | Projects folder in a terminal / in the file manager                |
@@ -46,7 +48,11 @@ From a checkout instead: `bin/oma-project install && oma-project setup`.
 | `↑` `↓` `Tab` `Ctrl+p` `Ctrl+n` | Move                                                               |
 | `Esc`                           | From the search to the shortcuts, and from the shortcuts to closed |
 
-The footer shows only the essential shortcuts; `?` opens the full list, and `Enter` there runs the one you pick.
+The footer shows only the essential shortcuts; `?` opens the full list, and `Enter` there runs the one you pick. Type in it to search by what a shortcut does or something related ("trash" finds the one that deletes).
+
+No search needs the exact words: accents, spaces and small mistakes do not matter.
+
+Lists go round: past the last row comes the first, and the other way about.
 
 The launcher opens in search mode: what you type filters the list and `Enter` opens the project. One-letter shortcuts are used after pressing `Esc`, or straight away with `Alt` (`Alt+t`, `Alt+n`). If you would rather it opened with the shortcuts live, set `"startMode": "shortcuts"` or switch it from the `?` list. The launch key also closes it.
 
@@ -62,7 +68,11 @@ Each project shows on the right what is pending, and nothing when it is up to da
 
 The launcher opens at once with the last known state and refreshes it while it is open. Asking the remotes is a `git fetch` in the background: it never changes your branch or your files.
 
-`G` lists the repositories your `gh` account can see, yours and those of your organizations and collaborations. `Enter` clones the selected one into your projects folder and opens it in the editor.
+`L` pulls and `P` pushes without opening the project, and the outcome shows under its name. Neither forces anything: with conflicts, or changes in the way, the project is left as it was and it says why. Committing is done in the project.
+
+`G` lists the repositories your `gh` account can see, yours and those of your organizations and collaborations; `←` `→` show one owner at a time. `Enter` clones the selected one into your projects folder and opens it in the editor, and `Alt+Enter` clones it as a temporary project. To clone any other repository, paste its URL there, or right over the list of projects.
+
+`u` switches between GitHub accounts or signs in to another one. It changes the account used to pull and push and, with it, the author of your commits. See [CONFIG.md](CONFIG.md#github).
 
 ## Settings
 
@@ -130,7 +140,7 @@ Keys are written as `t`, `Return`, `Escape`, `Tab`, `Space`, `F2`, `Ctrl+p`, `Al
 
 ### Actions
 
-The built-in actions are `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `github`, `pin`, `delete`, `root-terminal`, `root-files`, `config` and `help`. For any of them you can set `key` (one or a list), `label`, `footer: false` to hide its hint, or `enabled: false` to turn it off.
+The built-in actions are `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `temp`, `github`, `accounts`, `pull`, `push`, `pin`, `keep`, `delete`, `root-terminal`, `root-files`, `config` and `help`. For any of them you can set `key` (one or a list), `label`, `footer: false` to hide its hint, or `enabled: false` to turn it off.
 
 Give an action a `command` to make it run that instead, and add new actions the same way. The command runs through `bash` in the project folder, with `OMA_PROJECT_PATH` and `OMA_PROJECT_NAME` set. With `"terminal": true` it runs inside a terminal.
 
@@ -207,7 +217,7 @@ The launcher uses the language Omarchy is set to, or the machine's locale (`LANG
 
 The overlay stays loaded in the shell so it opens instantly. If an update changes how it looks and you do not see it, run `omarchy restart shell`.
 
-Run the tests with `tests/run.sh`.
+Run the tests with `tests/run.sh`, `tests/git.sh`, `tests/sync.sh` and `tests/search.sh`; they do not depend on each other.
 
 ## Uninstall
 

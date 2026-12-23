@@ -30,14 +30,18 @@ echo '{ "plugins": [{ "id": "aldo.oma-project" }] }' >"$XDG_CONFIG_HOME/omarchy/
 cat >"$tmp/bin/gh" <<'GH'
 #!/bin/bash
 case "$1 $2" in
-"auth token") [[ ${STUB_GH:-ok} != auth ]] && echo token ;;
+"auth token") [[ ${STUB_GH:-ok} != auth ]] && echo "${STUB_TOKEN:-token}" ;;
 "auth git-credential") exit 1 ;;
-"api --paginate")
+"api --hostname")
   case ${STUB_GH:-ok} in
   expired) echo "gh: Bad credentials (HTTP 401)" >&2; exit 1 ;;
   offline) echo "error connecting to api.github.com" >&2; exit 1 ;;
   esac
-  cat "$STUB_REPOS"
+  case $* in
+  *user/repos*) cat "$STUB_REPOS" ;;
+  *user/orgs*) printf 'org\nEmpty\n' ;;
+  *) echo Me ;;
+  esac
   ;;
 "repo clone") [[ $3 == me/broken ]] && exit 1; echo "gh $*"; mkdir -p "$4" ;;
 esac
@@ -138,6 +142,7 @@ path_of() { "$cli" _github | tail -1 | jq -r --arg r "$1" '.repos[] | select(.re
 out=$("$cli" _github)
 check "the first time there is one answer" "1" "$(wc -l <<<"$out")"
 check "newest first, whoever owns them" "Me/App org/tool me/old me/evil" "$(jq -r '[.repos[].repo] | join(" ")' <<<"$out")"
+check "with the account and its organizations" "Me Empty org" "$(jq -r '[.login] + .orgs | join(" ")' <<<"$out")"
 check "private ones are marked" "true" "$(jq -r '.repos[0].private' <<<"$out")"
 out=$("$cli" _github)
 check "later the saved list comes first, then the fresh one" "true false" "$(jq -r '.cached' <<<"$out" | tr '\n' ' ' | sed 's/ $//')"
@@ -152,12 +157,13 @@ for url in https://gitlab.com/me/app https://notgithub.com/me/app https://github
 done
 check "offline keeps the saved list and says so" "4 failed" \
   "$(STUB_GH=offline "$cli" _github | jq -rs '"\(.[0].repos | length) \(.[1].error)"')"
+check "another account does not see the saved list" "1" "$(STUB_TOKEN=other STUB_GH=offline "$cli" _github | wc -l)"
 check "signed out shows no saved list" '{"error":"auth"}' "$(STUB_GH=auth "$cli" _github | jq -c .)"
 check "an expired session" "auth" "$(STUB_GH=expired "$cli" _github | tail -1 | jq -r .error)"
 
 out=$("$cli" clone me/newone)
 check "cloning runs in a terminal in the projects folder" "yes" \
-  "$([[ $out == *"xdg-terminal-exec --dir=$new --app-id=org.omarchy.oma-project -e env PATH="*"OMA_CLONE_REPO=me/newone $cli _scaffold" ]] && echo yes || echo "no: $out")"
+  "$([[ $out == *"xdg-terminal-exec --dir=$new --app-id=org.omarchy.oma-project -e env PATH="*"OMA_NEW_TTL= "*"OMA_CLONE_REPO=me/newone $cli _scaffold" ]] && echo yes || echo "no: $out")"
 # What that terminal runs.
 scaffold() {
   env OMA_NEW_NAME="${1#*/}" OMA_NEW_PATH="$new/${1#*/}" OMA_NEW_DIR="$new" OMA_NEW_THEN=editor OMA_NEW_GIT=false \
@@ -168,7 +174,20 @@ check "it clones, then opens the editor" "gh repo clone me/newone $new/newone / 
   "$(scaffold me/newone | paste -sd/ | sed 's:/omarchy: / omarchy:')"
 check "a failed clone says so and opens nothing" "failed" "$(scaffold me/broken | tr -d '\n')"
 check "a folder with that name is not touched" "notify-send Projects plain already exists" "$("$cli" clone other/plain)"
-for bad in app ../x me/.. 'me/a;b' me/a/b -x/y; do
+what() { "$cli" clone "$@" 2>/dev/null | grep -o 'OMA_NEW_NAME=[^ ]*\|OMA_CLONE_[A-Z]*=[^ ]*' | cut -d= -f2- | paste -sd' '; }
+for url in https://github.com/Octo/hello.git github.com/Octo/hello git@github.com:Octo/hello.git 'https://github.com/Octo/hello/tree/main?tab=x#y'; do
+  check "a GitHub address: $url" "hello  Octo/hello" "$(what "$url")"
+done
+check "signed out it is cloned by its address" "hello https://github.com/Octo/hello.git " "$(STUB_GH=auth what https://github.com/Octo/hello)"
+check "another host" "cool https://gitlab.com/g/s/cool " "$(what https://gitlab.com/g/s/cool/-/tree/main)"
+check "another host, by ssh" "cool git@codeberg.org:me/cool.git " "$(what git@codeberg.org:me/cool.git)"
+check "as a temporary project" "yes" "$([[ $("$cli" clone me/another --ttl=2h) == *"OMA_NEW_TTL=7200 "* ]] && echo yes)"
+git init -q "$tmp/src/cool"; commit "$tmp/src/cool" elsewhere
+OMA_NEW_NAME=cool OMA_NEW_PATH=$new/cool OMA_NEW_DIR=$new OMA_NEW_THEN=editor OMA_NEW_GIT=false OMA_NEW_TERMINAL=true \
+  OMA_CLONE_REPO='' OMA_CLONE_URL=$tmp/src/cool OMA_NEW_COMMAND="$(sed -n "s/^clone_command='\(.*\)'$/\1/p" "$cli")" \
+  "$cli" _scaffold </dev/null >/dev/null 2>&1
+check "a clone from elsewhere runs git" "elsewhere" "$(git -C "$new/cool" log -1 --format=%s)"
+for bad in app ../x me/.. 'me/a;b' me/a/b -x/y 'ext::sh -c x' --upload-pack=x file:///etc https://github.com/me 'https://x.com/a b' /etc; do
   check "refused: $bad" "" "$("$cli" clone "$bad" 2>/dev/null)"
 done
 

@@ -20,7 +20,7 @@ Todo lo que admite `~/.config/oma-project/config.jsonc`, con sus valores posible
 
 Tu archivo se superpone a [`defaults.json`](defaults.json):
 
-- **Objetos** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `git`, `icons`, `strings`): se fusionan clave a clave. Solo escribes las claves que cambian.
+- **Objetos** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `git`, `github`, `icons`, `strings`): se fusionan clave a clave. Solo escribes las claves que cambian.
 - **Listas** (`projectDirs`, `ignore`, cada lista de teclas, `technologies`): la tuya sustituye a la de fábrica entera.
 - **`null`**: borra el valor de fábrica. Sirve para quitar una acción o un editor.
 - **Claves desconocidas** en el primer nivel: se ignoran; `oma-project doctor` las señala.
@@ -48,6 +48,7 @@ Si el archivo no es JSON válido o un ajuste tiene la forma equivocada (por ejem
 | [`newProject`](#newproject) | objeto | `{ "dir": "", "git": true }` |
 | [`tempProject`](#tempproject) | objeto | `{ "ttl": "24h", "options": [...], "ask": true }` |
 | [`git`](#git) | objeto | `{ "status": true, "fetch": true, "fetchEvery": 5 }` |
+| [`github`](#github) | objeto | `{ "switchAuthor": true, "authorsFile": "~/.config/oma-project/authors.conf" }` |
 | [`templates`](#templates) | objeto | ver [`templates.json`](templates.json) |
 | [`technologies`](#technologies) | lista | `[]` |
 | [`icons`](#icons) | objeto | `{}` |
@@ -169,8 +170,8 @@ Teclas para moverse por el lanzador. Cada valor es una tecla o una lista de tecl
 
 | Clave | Por defecto | Qué hace |
 |---|---|---|
-| `up` | `["Up", "Ctrl+p"]` | Sube una fila. |
-| `down` | `["Down", "Ctrl+n", "Tab"]` | Baja una fila. |
+| `up` | `["Up", "Ctrl+p"]` | Sube una fila; desde la primera, a la última. |
+| `down` | `["Down", "Ctrl+n", "Tab"]` | Baja una fila; desde la última, a la primera. |
 | `pageUp` | `["PageUp"]` | Sube `maxRows` filas. |
 | `pageDown` | `["PageDown"]` | Baja `maxRows` filas. |
 | `search` | `["/"]` | Entra en modo búsqueda. |
@@ -227,11 +228,14 @@ Etiqueta por defecto: `editor` muestra el programa que va a abrir (`nvim`, `godo
 | `root-terminal` | `r` | Terminal en la carpeta de proyectos (pregunta cuál si hay varias). Definida con `"target": "root"`. |
 | `root-files` | `R` (Shift+r) | Gestor de archivos en la carpeta de proyectos. Definida con `"target": "root"`. |
 | `config` | `c` | Abre este archivo de configuración en el editor predeterminado; lo crea con ejemplos si no existe. |
-| `help` | `?` | Muestra la lista de todos los atajos. `Enter` ejecuta el seleccionado sobre el proyecto que estaba elegido; `Esc` o `?` vuelven. |
+| `help` | `?` | Muestra la lista de todos los atajos. Escribir busca en ella por descripción, palabras relacionadas o tecla. `Enter` ejecuta el seleccionado sobre el proyecto que estaba elegido; `Esc` o `?` vuelven. |
 | `new` | `n` | Abre el flujo de proyecto nuevo con las [`templates`](#templates). No necesita un proyecto seleccionado. |
 | `temp` | `N` (Shift+n) | El mismo flujo para un proyecto temporal, que se borra solo cuando se le acaba el tiempo. Ver [`tempProject`](#tempproject). |
-| `keep` | `K` (Shift+k) | Convierte el proyecto temporal seleccionado en uno normal. No hace nada en un proyecto que no caduca. |
-| `github` | `G` (Shift+g) | Lista los repositorios de tu cuenta de `gh`, los más recientes primero; escribir filtra. `Enter` clona en la carpeta de [`newProject`](#newproject), en una terminal, y abre el proyecto en el editor, o solo lo abre si uno de tus proyectos ya tiene ese repositorio como `origin`. También `oma-project clone <dueño/nombre>`. |
+| `keep` | `K` (Shift+k) | Convierte el proyecto temporal seleccionado en uno normal, y cualquier otro en temporal, tras preguntar cuánto dura. |
+| `github` | `G` (Shift+g) | Lista los repositorios de tu cuenta de `gh`, los más recientes primero; escribir filtra y `←` `→` recorren los tuyos, los de tus organizaciones y los que otros comparten contigo. `Enter` clona en la carpeta de [`newProject`](#newproject), en una terminal, y abre el proyecto en el editor, o solo lo abre si uno de tus proyectos ya tiene ese repositorio como `origin`; `Alt+Enter` lo clona como proyecto temporal. También se clona una URL pegada o escrita ahí, de GitHub o de otro sitio. También `oma-project clone <url \| dueño/nombre> [--ttl=24h]`. |
+| `accounts` | `u` | Cambia o añade una cuenta de GitHub. Ver [`github`](#github). |
+| `pull` | `L` (Shift+l) | Trae los cambios del proyecto: avance directo, o uniendo ambos lados como diga `pull.rebase`. Lo que no se puede unir se deshace. También `oma-project pull <ruta>`. |
+| `push` | `P` (Shift+p) | Sube los commits de la rama actual, y la crea en el remoto si es nueva. Nunca fuerza. También `oma-project push <ruta>`. |
 
 Si pones `command` a una acción incluida, sustituye por completo su comportamiento: `editor` deja de mirar la tecnología, `ide` deja de mostrar el selector, `new` deja de abrir las plantillas, `pin` deja de fijar, `delete` deja de pedir confirmación, `config` deja de abrir el archivo y `help` deja de mostrar la lista.
 
@@ -331,9 +335,9 @@ Cómo funciona:
 - Un proyecto temporal vive con los demás y muestra bajo su nombre cuánto le queda («caduca en 5 h»). Todas las acciones funcionan sobre él.
 - Cuando se acaba el tiempo va a la papelera, o se borra definitivamente si [`trash`](#trash) es `false`, y una notificación lo avisa. Solo se borra una carpeta que esté directamente dentro de una de tus `projectDirs`.
 - Lo borra a su hora un temporizador de tu sesión. Si el equipo estaba apagado o habías cerrado sesión, se borra la próxima vez que se abra el lanzador.
-- `K` (la acción `keep`) convierte el proyecto temporal seleccionado en uno normal. Borrarlo con `d` funciona como siempre.
+- `K` (la acción `keep`) convierte el proyecto temporal seleccionado en uno normal, y cualquier otro en temporal. Borrarlo con `d` funciona como siempre.
 - No se ofrecen las plantillas que no crean una carpeta propia (las que tienen `"askName": false`).
-- Desde una terminal: `oma-project create <plantilla> <nombre> --ttl=6h`, `oma-project keep <ruta>` y `oma-project purge` para borrar ya los caducados. La lista se guarda en `~/.local/state/oma-project/temps`.
+- Desde una terminal: `oma-project create <plantilla> <nombre> --ttl=6h`, `oma-project temp <ruta> 6h`, `oma-project keep <ruta>` y `oma-project purge` para borrar ya los caducados. La lista se guarda en `~/.local/state/oma-project/temps`.
 
 ```jsonc
 "tempProject": { "ttl": "6h", "options": ["1h", "6h", "2d"] },
@@ -354,6 +358,21 @@ Las marcas a la derecha de cada proyecto: `●` cambios sin commit, `↓3` commi
 
 ```jsonc
 "git": { "fetchEvery": 30 },
+```
+
+## `github`
+
+| Clave | Valores | Por defecto | Qué cambia |
+|---|---|---|---|
+| `switchAuthor` | `true` / `false` | `true` | Si cambiar de cuenta (`u`) cambia también el autor de tus commits, el `user.name` y `user.email` globales de git. |
+| `authorsFile` | ruta | `"~/.config/oma-project/authors.conf"` | Dónde se guarda el autor de cada cuenta, uno por línea: `cuenta\|nombre\|email`. |
+
+- La cuenta en uso se anota con el autor que tenga git en ese momento. Una nueva recibe su nombre de GitHub y su dirección privada `noreply`; edita el archivo para cambiarlo.
+- El cambio afecta a todo el sistema, como `gh auth switch`. Un repositorio con autor propio lo conserva.
+- Desde una terminal: `oma-project account`, `oma-project account <cuenta>` y `oma-project login`.
+
+```jsonc
+"github": { "authorsFile": "~/.config/lazygit/autores.conf" },
 ```
 
 ## `templates`
@@ -527,7 +546,8 @@ Sustituye cualquier texto del lanzador. La clave es la del catálogo ([`i18n/es.
 | `hint.open`, `hint.choose`, `hint.back` | Pie del selector de IDE y del flujo de proyecto nuevo. |
 | `hint.continue`, `hint.create` | Pie al escribir el nombre de un proyecto nuevo. |
 | `root.title` | Cabecera al elegir entre varias carpetas de proyectos. |
-| `help.title` | Cabecera de la lista de atajos. |
+| `help.title` | Cabecera de la lista de atajos cuando no hay búsqueda. |
+| `find.<id>` | Palabras relacionadas que también encuentran un atajo en esa lista (`find.delete`, `find.up`…), separadas por espacios. Sirven también para tus propias acciones. |
 | `help.startMode`, `help.startSearch`, `help.startShortcuts` | Entrada de la lista de atajos que cambia el modo inicial, y sus dos valores. |
 | `help.<id>` | Descripción de una acción en la lista de atajos (`help.terminal`, `help.pin`…); sin ella se usa su etiqueta. |
 | `help.search`, `help.clearSearch`, `help.up`, `help.down`, `help.pageUp`, `help.pageDown`, `help.close` | Teclas de movimiento en la lista de atajos. |
@@ -554,6 +574,8 @@ Sustituye cualquier texto del lanzador. La clave es la del catálogo ([`i18n/es.
 | `notify.badName` | Nombre de proyecto no válido; `%1` es el nombre. |
 | `notify.noSkeleton` | Falta una carpeta base; `%1` es su nombre. |
 | `notify.newFailed` | La creación falló; `%1` es el proyecto. |
+| `sync.*` | Resultado de traer o subir, bajo el proyecto. |
+| `accounts.*`, `hint.account`, `hint.owner`, `hint.temp`, `hint.switch` | Cuentas de GitHub, y pie de los repositorios. |
 | `github.*`, `hint.clone`, `ago.*` | Lista de repositorios de GitHub: cabecera, mensajes, marcas, pie y cuánto hace que cambió cada uno (`%1` es el número). |
 
 ## Variables de entorno

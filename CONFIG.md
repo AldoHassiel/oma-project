@@ -20,7 +20,7 @@ Everything `~/.config/oma-project/config.jsonc` accepts, with the possible value
 
 Your file is laid over [`defaults.json`](defaults.json):
 
-- **Objects** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `git`, `icons`, `strings`) merge key by key. You write only the keys that change.
+- **Objects** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `git`, `github`, `icons`, `strings`) merge key by key. You write only the keys that change.
 - **Lists** (`projectDirs`, `ignore`, each list of keys, `technologies`): yours replaces the default one whole.
 - **`null`** deletes the default value. Use it to remove an action or an editor.
 - **Unknown keys** at the top level are ignored; `oma-project doctor` points them out.
@@ -48,6 +48,7 @@ If the file is not valid JSON, or a setting has the wrong shape (say `"actions":
 | [`newProject`](#newproject) | object | `{ "dir": "", "git": true }` |
 | [`tempProject`](#tempproject) | object | `{ "ttl": "24h", "options": [...], "ask": true }` |
 | [`git`](#git) | object | `{ "status": true, "fetch": true, "fetchEvery": 5 }` |
+| [`github`](#github) | object | `{ "switchAuthor": true, "authorsFile": "~/.config/oma-project/authors.conf" }` |
 | [`templates`](#templates) | object | see [`templates.json`](templates.json) |
 | [`technologies`](#technologies) | list | `[]` |
 | [`icons`](#icons) | object | `{}` |
@@ -169,8 +170,8 @@ Keys for moving around the launcher. Each value is one key or a list of keys; a 
 
 | Key | Default | What it does |
 |---|---|---|
-| `up` | `["Up", "Ctrl+p"]` | Up one row. |
-| `down` | `["Down", "Ctrl+n", "Tab"]` | Down one row. |
+| `up` | `["Up", "Ctrl+p"]` | Up one row; from the first, to the last. |
+| `down` | `["Down", "Ctrl+n", "Tab"]` | Down one row; from the last, to the first. |
 | `pageUp` | `["PageUp"]` | Up `maxRows` rows. |
 | `pageDown` | `["PageDown"]` | Down `maxRows` rows. |
 | `search` | `["/"]` | Enters search mode. |
@@ -227,11 +228,14 @@ Default label: `editor` shows the program it will open (`nvim`, `godot`…); `ag
 | `root-terminal` | `r` | Terminal in the projects folder (asks which if there are several). Defined with `"target": "root"`. |
 | `root-files` | `R` (Shift+r) | File manager in the projects folder. Defined with `"target": "root"`. |
 | `config` | `c` | Opens this settings file in the default editor; creates it with examples if missing. |
-| `help` | `?` | Shows the list of every shortcut. `Enter` runs the selected one on the project that was selected; `Esc` or `?` go back. |
+| `help` | `?` | Shows the list of every shortcut. Typing searches it by description, related words or key. `Enter` runs the selected one on the project that was selected; `Esc` or `?` go back. |
 | `new` | `n` | Opens the new-project flow with the [`templates`](#templates). Needs no selected project. |
 | `temp` | `N` (Shift+n) | The same flow for a temporary project, which removes itself when its time is up. See [`tempProject`](#tempproject). |
-| `keep` | `K` (Shift+k) | Makes the selected temporary project an ordinary one. Does nothing on a project that does not expire. |
-| `github` | `G` (Shift+g) | Lists the repositories of your `gh` account, newest first; typing filters. `Enter` clones into the folder of [`newProject`](#newproject) in a terminal and opens the project in the editor, or just opens it if one of your projects already has that repository as `origin`. Also `oma-project clone <owner/name>`. |
+| `keep` | `K` (Shift+k) | Makes the selected temporary project an ordinary one, and any other one temporary, after asking for how long. |
+| `github` | `G` (Shift+g) | Lists the repositories of your `gh` account, newest first; typing filters and `←` `→` go through you, your organizations and what others share with you. `Enter` clones into the folder of [`newProject`](#newproject) in a terminal and opens the project in the editor, or just opens it if one of your projects already has that repository as `origin`; `Alt+Enter` clones it as a temporary project. A URL pasted or typed there, of GitHub or any other host, is cloned as well. Also `oma-project clone <url \| owner/name> [--ttl=24h]`. |
+| `accounts` | `u` | Switches or adds a GitHub account. See [`github`](#github). |
+| `pull` | `L` (Shift+l) | Pulls the project: fast-forward, or joining both sides the way `pull.rebase` says. Anything that cannot be joined is undone. Also `oma-project pull <path>`. |
+| `push` | `P` (Shift+p) | Pushes the commits of the current branch, creating it on the remote if it is new. Never forces. Also `oma-project push <path>`. |
 
 Giving a built-in action a `command` replaces its behaviour entirely: `editor` stops looking at the technology, `ide` stops showing the picker, `new` stops opening the templates, `pin` stops pinning, `delete` stops asking for confirmation, `config` stops opening the file and `help` stops showing the list.
 
@@ -331,9 +335,9 @@ How it works:
 - A temporary project lives with the others and shows how long it has left under its name ("expires in 5 h"). Every action works on it.
 - When the time is up it goes to the trash, or is deleted for good if [`trash`](#trash) is `false`, and a notification says so. Only a folder directly inside one of your `projectDirs` is ever removed.
 - It is removed on time by a timer of your session. If the machine was off or you had signed out, it is removed the next time the launcher opens.
-- `K` (the `keep` action) makes the selected temporary project an ordinary one. Deleting it with `d` works as usual.
+- `K` (the `keep` action) makes the selected temporary project an ordinary one, and turns any other project into a temporary one. Deleting it with `d` works as usual.
 - Templates that make no folder of their own (those with `"askName": false`) are not offered.
-- From a terminal: `oma-project create <template> <name> --ttl=6h`, `oma-project keep <path>`, and `oma-project purge` to remove the expired ones now. The list is kept in `~/.local/state/oma-project/temps`.
+- From a terminal: `oma-project create <template> <name> --ttl=6h`, `oma-project temp <path> 6h`, `oma-project keep <path>`, and `oma-project purge` to remove the expired ones now. The list is kept in `~/.local/state/oma-project/temps`.
 
 ```jsonc
 "tempProject": { "ttl": "6h", "options": ["1h", "6h", "2d"] },
@@ -354,6 +358,21 @@ The marks on the right of each project: `●` changes without a commit, `↓3` c
 
 ```jsonc
 "git": { "fetchEvery": 30 },
+```
+
+## `github`
+
+| Key | Values | Default | What it changes |
+|---|---|---|---|
+| `switchAuthor` | `true` / `false` | `true` | Whether switching accounts (`u`) also changes the author of your commits, git's global `user.name` and `user.email`. |
+| `authorsFile` | path | `"~/.config/oma-project/authors.conf"` | Where the author of each account is kept, one per line: `account\|name\|email`. |
+
+- The account in use is noted with the author git has at the time. A new one gets its name on GitHub and its private `noreply` address; edit the file to change it.
+- The change is for the whole system, as with `gh auth switch`. A repository with an author of its own keeps it.
+- From a terminal: `oma-project account`, `oma-project account <login>` and `oma-project login`.
+
+```jsonc
+"github": { "authorsFile": "~/.config/lazygit/autores.conf" },
 ```
 
 ## `templates`
@@ -527,7 +546,8 @@ Replaces any text of the launcher. The key is the catalog's ([`i18n/en.json`](i1
 | `hint.open`, `hint.choose`, `hint.back` | Footer of the IDE picker and of the new-project flow. |
 | `hint.continue`, `hint.create` | Footer while typing a new project's name. |
 | `root.title` | Header while choosing between several projects folders. |
-| `help.title` | Header of the shortcut list. |
+| `help.title` | Header of the shortcut list when there is no search. |
+| `find.<id>` | Related words that also find a shortcut in that list (`find.delete`, `find.up`…), split by spaces. They work for your own actions too. |
 | `help.startMode`, `help.startSearch`, `help.startShortcuts` | Entry of the shortcut list that changes the start mode, and its two values. |
 | `help.<id>` | Description of an action in the shortcut list (`help.terminal`, `help.pin`…); without it the label is used. |
 | `help.search`, `help.clearSearch`, `help.up`, `help.down`, `help.pageUp`, `help.pageDown`, `help.close` | Movement keys in the shortcut list. |
@@ -554,6 +574,8 @@ Replaces any text of the launcher. The key is the catalog's ([`i18n/en.json`](i1
 | `notify.badName` | Invalid project name; `%1` is the name. |
 | `notify.noSkeleton` | A skeleton folder is missing; `%1` is its name. |
 | `notify.newFailed` | Creation failed; `%1` is the project. |
+| `sync.*` | Outcome of a pull or a push, under the project. |
+| `accounts.*`, `hint.account`, `hint.owner`, `hint.temp`, `hint.switch` | GitHub accounts, and footer of the repositories. |
 | `github.*`, `hint.clone`, `ago.*` | List of GitHub repositories: header, messages, marks, footer and how long ago each one changed (`%1` is the number). |
 
 ## Environment variables
