@@ -59,6 +59,10 @@
   //   "browser": { "key": "b", "label": "github", "command": "gh browse" },
   // },
 
+  // Marks for what each project has to pull, push or commit; "fetch" asks the
+  // remotes in the background, at most every "fetchEvery" minutes per project.
+  // "git": { "status": true, "fetch": true, "fetchEvery": 5 },
+
   // Deleting a project (the "d" key) moves it to the trash; false deletes it for good.
   // "trash": true,
 

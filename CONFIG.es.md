@@ -20,7 +20,7 @@ Todo lo que admite `~/.config/oma-project/config.jsonc`, con sus valores posible
 
 Tu archivo se superpone a [`defaults.json`](defaults.json):
 
-- **Objetos** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `icons`, `strings`): se fusionan clave a clave. Solo escribes las claves que cambian.
+- **Objetos** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `git`, `icons`, `strings`): se fusionan clave a clave. Solo escribes las claves que cambian.
 - **Listas** (`projectDirs`, `ignore`, cada lista de teclas, `technologies`): la tuya sustituye a la de fábrica entera.
 - **`null`**: borra el valor de fábrica. Sirve para quitar una acción o un editor.
 - **Claves desconocidas** en el primer nivel: se ignoran; `oma-project doctor` las señala.
@@ -47,6 +47,7 @@ Si el archivo no es JSON válido o un ajuste tiene la forma equivocada (por ejem
 | [`trash`](#trash) | `true` / `false` | `true` |
 | [`newProject`](#newproject) | objeto | `{ "dir": "", "git": true }` |
 | [`tempProject`](#tempproject) | objeto | `{ "ttl": "24h", "options": [...], "ask": true }` |
+| [`git`](#git) | objeto | `{ "status": true, "fetch": true, "fetchEvery": 5 }` |
 | [`templates`](#templates) | objeto | ver [`templates.json`](templates.json) |
 | [`technologies`](#technologies) | lista | `[]` |
 | [`icons`](#icons) | objeto | `{}` |
@@ -230,6 +231,7 @@ Etiqueta por defecto: `editor` muestra el programa que va a abrir (`nvim`, `godo
 | `new` | `n` | Abre el flujo de proyecto nuevo con las [`templates`](#templates). No necesita un proyecto seleccionado. |
 | `temp` | `N` (Shift+n) | El mismo flujo para un proyecto temporal, que se borra solo cuando se le acaba el tiempo. Ver [`tempProject`](#tempproject). |
 | `keep` | `K` (Shift+k) | Convierte el proyecto temporal seleccionado en uno normal. No hace nada en un proyecto que no caduca. |
+| `github` | `G` (Shift+g) | Lista los repositorios de tu cuenta de `gh`, los más recientes primero; escribir filtra. `Enter` clona en la carpeta de [`newProject`](#newproject), en una terminal, y abre el proyecto en el editor, o solo lo abre si uno de tus proyectos ya tiene ese repositorio como `origin`. También `oma-project clone <dueño/nombre>`. |
 
 Si pones `command` a una acción incluida, sustituye por completo su comportamiento: `editor` deja de mirar la tecnología, `ide` deja de mostrar el selector, `new` deja de abrir las plantillas, `pin` deja de fijar, `delete` deja de pedir confirmación, `config` deja de abrir el archivo y `help` deja de mostrar la lista.
 
@@ -335,6 +337,23 @@ Cómo funciona:
 
 ```jsonc
 "tempProject": { "ttl": "6h", "options": ["1h", "6h", "2d"] },
+```
+
+## `git`
+
+Las marcas a la derecha de cada proyecto: `●` cambios sin commit, `↓3` commits por traer, `↑2` commits sin subir. Un proyecto al día no muestra ninguna.
+
+| Clave | Valores | Por defecto | Qué cambia |
+|---|---|---|---|
+| `status` | `true` / `false` | `true` | `false` no muestra marcas ni ejecuta git. |
+| `fetch` | `true` / `false` | `true` | `false` no consulta nunca los remotos: `↓` cuenta entonces lo que trajo tu último fetch o pull. |
+| `fetchEvery` | minutos | `5` | Cuánto se deja en paz un proyecto tras un fetch, del lanzador o tuyo. |
+
+- El fetch corre en segundo plano al abrir el lanzador y nunca pide contraseñas: si no llega a un remoto, conserva el último estado conocido y lo intenta la próxima vez.
+- En una rama que no sigue a ninguna, `↑` cuenta los commits que no tiene ningún remoto.
+
+```jsonc
+"git": { "fetchEvery": 30 },
 ```
 
 ## `templates`
@@ -535,6 +554,7 @@ Sustituye cualquier texto del lanzador. La clave es la del catálogo ([`i18n/es.
 | `notify.badName` | Nombre de proyecto no válido; `%1` es el nombre. |
 | `notify.noSkeleton` | Falta una carpeta base; `%1` es su nombre. |
 | `notify.newFailed` | La creación falló; `%1` es el proyecto. |
+| `github.*`, `hint.clone`, `ago.*` | Lista de repositorios de GitHub: cabecera, mensajes, marcas, pie y cuánto hace que cambió cada uno (`%1` es el número). |
 
 ## Variables de entorno
 

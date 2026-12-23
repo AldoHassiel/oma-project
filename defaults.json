@@ -19,6 +19,11 @@
     ],
     "ask": true
   },
+  "git": {
+    "status": true,
+    "fetch": true,
+    "fetchEvery": 5
+  },
   "trash": true,
   "launchKey": "SUPER + ALT + P",
   "startMode": "search",
@@ -118,6 +123,10 @@
     },
     "temp": {
       "key": "N",
+      "footer": false
+    },
+    "github": {
+      "key": "G",
       "footer": false
     },
     "pin": {

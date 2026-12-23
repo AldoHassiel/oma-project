@@ -129,7 +129,7 @@ check "user technology comes first" "Mine" "$(tech rust)"
 check "ignored folders are left out" "" "$(tech empty)"
 check "icon override, as a code point" $'' "$("$cli" list | awk -F'\t' '$1 == "with space" { print $2 }')"
 check "changed key, disabled and added actions" \
-  '["editor:Return","terminal:t","files:f","agent:a","agents:A","lazygit:g","new:n","temp:N","pin:p","keep:K","delete:d","root-terminal:r","root-files:R","config:c","help:?","docker:d"]' \
+  '["editor:Return","terminal:t","files:f","agent:a","agents:A","lazygit:g","new:n","temp:N","github:G","pin:p","keep:K","delete:d","root-terminal:r","root-files:R","config:c","help:?","docker:d"]' \
   "$("$cli" config show | jq -c '[.actions[] | "\(.id):\(.keys[0])"]')"
 check "config language wins" "es" "$("$cli" config show | jq -r .language)"
 

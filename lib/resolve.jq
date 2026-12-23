@@ -102,6 +102,9 @@ def ttl_ok: type == "string" and test("^[0-9]{1,6}[mhdw]$") and (test("^0+[mhdw]
     temp: { ttl: (if ($cfg.tempProject.ttl | ttl_ok) then $cfg.tempProject.ttl else "24h" end),
             options: [$cfg.tempProject.options | arr | .[] | select(ttl_ok)],
             ask: ($cfg.tempProject.ask != false) },
+    git: { status: ($cfg.git.status != false),
+           fetch: ($cfg.git.status != false and $cfg.git.fetch != false),
+           fetchEvery: ($cfg.git.fetchEvery | if type == "number" and . >= 0 then floor else 5 end) },
     startMode: (if $cfg.startMode == "shortcuts" then "shortcuts" else "search" end),
     shortcutModifier: ($cfg.shortcutModifier // "" | tostring),
     launchKey: ($cfg.launchKey // "" | tostring) } as $resolved

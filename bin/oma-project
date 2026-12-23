@@ -8,6 +8,7 @@
 #                                     Run an action on a project
 #   oma-project create <template> <name> [--ttl=24h] [id=value...]
 #                                     Create a project; --ttl makes it temporary
+#   oma-project clone <owner/name>    Clone a GitHub repository as a project
 #   oma-project keep <path>           Keep a temporary project for good
 #   oma-project purge                 Remove the temporary projects that expired
 #   oma-project config [edit|path|show|defaults]
@@ -32,6 +33,8 @@ config_dir=$config_home/$NAME
 config_file=$config_dir/config.jsonc
 [[ ! -e $config_file && -e $config_dir/config.json ]] && config_file=$config_dir/config.json
 cache_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/tech.tsv
+git_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/git.tsv
+github_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/github.json
 path_file=${XDG_CACHE_HOME:-$HOME/.cache}/$NAME/path
 pins_file=${XDG_STATE_HOME:-$HOME/.local/state}/$NAME/pins
 temps_file=${XDG_STATE_HOME:-$HOME/.local/state}/$NAME/temps
@@ -296,12 +299,28 @@ ignored() {
   return 1
 }
 
+# Sets project_folders to every project's folder.
+project_folders=()
+find_projects() {
+  local root project name
+  project_folders=()
+  for root in "${project_dirs[@]}"; do
+    for project in "$root"/*/; do
+      project=${project%/}
+      name=${project##*/}
+      [[ $name != *$'\n'* && $name != *$'\t'* ]] || continue
+      ignored "$name" && continue
+      project_folders+=("$project")
+    done
+  done
+}
+
 # Each project's technology is cached next to its folder's mtime, which changes
 # when files are created or removed at its root. The first line holds a
 # signature of the rules, so changing them or the language drops the cache.
 list_projects() {
   local -A cached=()
-  local root project name path mtime icon tech sig line out dirs=() i
+  local project path mtime icon tech sig line out dirs=() i
   local -a mtimes
 
   sig=$(cksum <<<"$spec")
@@ -318,15 +337,8 @@ list_projects() {
     } <"$cache_file"
   fi
 
-  for root in "${project_dirs[@]}"; do
-    for project in "$root"/*/; do
-      project=${project%/}
-      name=${project##*/}
-      [[ $name != *$'\n'* && $name != *$'\t'* ]] || continue
-      ignored "$name" && continue
-      dirs+=("$project")
-    done
-  done
+  find_projects
+  dirs=("${project_folders[@]}")
   ((${#dirs[@]})) || return 0
 
   mapfile -t mtimes < <(stat -c %Y -- "${dirs[@]}")
@@ -347,6 +359,169 @@ list_projects() {
 
   mkdir -p -- "${cache_file%/*}"
   printf '%s' "$out" >"$cache_file.$$" && mv -f -- "$cache_file.$$" "$cache_file"
+}
+
+# --- Git state ---------------------------------------------------------------
+
+# What each project has to pull, to push and to commit. The launcher opens with
+# the last known state, then runs `_git status`, which only reads the disk, and
+# `_git fetch`, which asks the remotes. Both print one line per project as it
+# is known: commits to push, commits to pull, 1 with uncommitted changes, and
+# the path, split by tabs. The cache file holds the same lines.
+
+# Git as run on every project just by opening the launcher: it never looks in
+# the folders above, takes no locks, and leaves out the program a repository
+# can name to watch its files.
+quiet_git() {
+  local path=$1
+  shift
+  GIT_CEILING_DIRECTORIES=${path%/*} GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -C "$path" "$@" 2>/dev/null
+}
+
+# git_state <path>...: prints the line of each one that is a repository.
+git_state() {
+  local path out line ahead behind dirty tracked
+  for path in "$@"; do
+    out=$(quiet_git "$path" status --porcelain=v2 --branch) || continue
+    ahead=0 behind=0 dirty=0 tracked=0
+    while IFS= read -r line; do
+      case $line in
+      "# branch.ab "*)
+        read -r ahead behind <<<"${line#\# branch.ab }"
+        ahead=${ahead#+} behind=${behind#-} tracked=1
+        ;;
+      "#"* | "") ;;
+      *) dirty=1; break ;;
+      esac
+    done <<<"$out"
+    # A branch that follows no other: what no remote has is still to be pushed.
+    if ((!tracked)) && [[ -n $(quiet_git "$path" remote) ]]; then
+      ahead=$(quiet_git "$path" rev-list --count HEAD --not --remotes) || ahead=0
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$ahead" "$behind" "$dirty" "$path"
+  done
+}
+
+# git_fetch <path>: asks the remote what is new, without ever asking the user
+# anything, and prints the project's line. Only what git knows of the remote
+# changes, never the branch or the files.
+git_fetch() {
+  local path=$1 ssh
+  ssh=${GIT_SSH_COMMAND:-$(quiet_git "$path" config core.sshCommand || echo ssh)}
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS_REQUIRE=never GCM_INTERACTIVE=never \
+    GIT_SSH_COMMAND="$ssh -o BatchMode=yes" GIT_CEILING_DIRECTORIES=${path%/*} \
+    timeout 60 git -c core.fsmonitor=false -c 'credential.https://github.com.helper=!gh auth git-credential' \
+    -C "$path" fetch --quiet --no-recurse-submodules --no-auto-maintenance </dev/null >/dev/null 2>&1 || return 0
+  git_state "$path"
+}
+
+# save_git_state <lines> [merge]: "merge" keeps the projects not in the lines.
+save_git_state() {
+  mkdir -p -- "${git_file%/*}"
+  (
+    flock 9
+    {
+      printf '%s\n' "$1"
+      if [[ ${2:-} == merge && -r $git_file ]]; then cat -- "$git_file"; fi
+    } | awk -F'\t' 'NF == 4 && !seen[$4]++' >"$git_file.$$" && mv -f -- "$git_file.$$" "$git_file"
+  ) 9>"$git_file.lock"
+}
+
+# _git <status|fetch>
+cmd_git() {
+  local mode=${1:-status} path head every now fetched line lines="" repos=() due=()
+  load_config
+  [[ $(jq -r .git.status <<<"$resolved") == true ]] || return 0
+  find_projects
+  for path in "${project_folders[@]}"; do
+    [[ -e $path/.git ]] && repos+=("$path")
+  done
+  ((${#repos[@]})) || return 0
+
+  if [[ $mode == status ]]; then
+    lines=$(printf '%s\0' "${repos[@]}" | xargs -0 -n 8 -P 8 "$self" _git-state) || true
+    printf '%s\n' "$lines"
+    save_git_state "$lines"
+    return 0
+  fi
+
+  [[ $(jq -r .git.fetch <<<"$resolved") == true ]] || return 0
+  every=$(jq -r .git.fetchEvery <<<"$resolved")
+  printf -v now '%(%s)T' -1
+  for path in "${repos[@]}"; do
+    # Git's own record of the last fetch, so one made by hand counts too.
+    head=$(quiet_git "$path" rev-parse --git-path FETCH_HEAD) || continue
+    [[ $head == /* ]] || head=$path/$head
+    fetched=$(stat -c %Y -- "$head" 2>/dev/null || echo 0)
+    ((now - fetched >= every * 60)) || continue
+    [[ -n $(quiet_git "$path" remote) ]] && due+=("$path")
+  done
+  ((${#due[@]})) || return 0
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    lines+=$line$'\n'
+  done < <(printf '%s\0' "${due[@]}" | xargs -0 -n 1 -P 4 "$self" _git-fetch)
+  [[ -z $lines ]] || save_git_state "$lines" merge
+}
+
+# --- GitHub --------------------------------------------------------------------
+
+# Sets github_repo to the lowercase owner/name a remote's address points to on
+# GitHub, or to nothing.
+github_repo=""
+github_name() {
+  local url=${1%/}
+  url=${url%.git}
+  github_repo=""
+  # Also ssh.github.com:443 and the "github.com-work" hosts of ~/.ssh/config.
+  [[ $url =~ (^|[/@.])github\.com(-[^:/]*)?(:[0-9]+)?[:/]([^/:]+)/([^/]+)$ ]] || return 0
+  github_repo=${BASH_REMATCH[4]}/${BASH_REMATCH[5]}
+  github_repo=${github_repo,,}
+}
+
+# Every repository the account signed in to gh can see: its own, those it
+# collaborates on and its organizations'. Prints one JSON object per line: the
+# saved list first, so it shows at once, then the fresh one or an error
+# ("missing": no gh; "auth": signed out; "failed": no answer).
+cmd_github() {
+  local path url local_repos="" fresh error
+  load_config
+  command -v gh >/dev/null || { echo '{"error":"missing"}'; return 0; }
+  gh auth token --hostname github.com >/dev/null 2>&1 || { echo '{"error":"auth"}'; return 0; }
+
+  # Those already cloned, told by their remote and not by the folder's name.
+  find_projects
+  for path in "${project_folders[@]}"; do
+    [[ -e $path/.git ]] || continue
+    url=$(quiet_git "$path" remote get-url origin) || continue
+    github_name "$url"
+    [[ -n $github_repo ]] && local_repos+=$github_repo$'\t'$path$'\n'
+  done
+
+  if [[ -s $github_file ]]; then print_github true "$local_repos" 2>/dev/null || true; fi
+
+  mkdir -p -- "${github_file%/*}"
+  error=$(mktemp)
+  if fresh=$(GH_PROMPT_DISABLED=1 timeout 60 gh api --paginate --hostname github.com \
+    'user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member' \
+    --jq '.[] | { full_name, private, pushed_at }' 2>"$error") &&
+    (umask 077 && jq -cs 'map({ repo: .full_name, private, pushed: (.pushed_at // "") })
+      | unique_by(.repo) | sort_by(.pushed) | reverse' <<<"$fresh" >"$github_file.$$") &&
+    mv -f -- "$github_file.$$" "$github_file"; then
+    print_github false "$local_repos"
+  elif grep -q 'HTTP 401' "$error"; then
+    echo '{"error":"auth"}'
+  else
+    echo '{"error":"failed"}'
+  fi
+  rm -f -- "$error"
+}
+
+# print_github <cached> <cloned>
+print_github() {
+  jq -c --argjson cached "$1" --arg cloned "$2" '
+    ($cloned | split("\n") | map(select(length > 0) | split("\t") | { key: .[0], value: .[1] }) | from_entries) as $paths
+    | { cached: $cached, repos: map(. + { path: ($paths[.repo | ascii_downcase] // "") }) }' "$github_file"
 }
 
 # Omarchy's default editor and agent, asked for once per run.
@@ -791,6 +966,27 @@ cmd_scaffold() {
   esac
 }
 
+# clone <owner/name>: into the new projects folder, in a terminal that shows how
+# it goes. From there on it is like any new project: `_scaffold` opens it.
+clone_command='gh repo clone "$OMA_CLONE_REPO" "$OMA_NEW_PATH"'
+cmd_clone() {
+  local source=$1 name=${1##*/} path
+  [[ $source =~ ^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$ && $name != . && $name != .. ]] ||
+    die "clone: not a GitHub repository: $source"
+  load_config
+  command -v gh >/dev/null || { notify "$(t notify.notInstalled gh)"; exit 1; }
+  path=$new_dir/$name
+  if [[ -e $path ]]; then
+    notify "$(t new.exists "$name")"
+    exit 1
+  fi
+  mkdir -p -- "$new_dir"
+  exec setsid uwsm-app -- xdg-terminal-exec --dir="$new_dir" --app-id="org.omarchy.$NAME" \
+    -e env "PATH=$PATH" "OMA_NEW_NAME=$name" "OMA_NEW_PATH=$path" "OMA_NEW_DIR=$new_dir" \
+    "OMA_NEW_COMMAND=$clone_command" OMA_NEW_THEN=editor OMA_NEW_GIT=false OMA_NEW_TERMINAL=true \
+    "OMA_NEW_FAILED=$(t github.cloneFailed)" "OMA_CLONE_REPO=$source" "$self" _scaffold
+}
+
 # --- Hyprland binding -------------------------------------------------------
 
 write_hypr_file() {
@@ -972,6 +1168,11 @@ cmd_doctor() {
     if command -v "$tool" >/dev/null; then ok "$tool"; else bad "$tool is missing"; fi
   done
   command -v lazygit >/dev/null || note "lazygit is not installed; its shortcut will only say so"
+  if ! command -v gh >/dev/null; then
+    note "gh is not installed; it is needed to list and clone your GitHub repositories"
+  elif ! gh auth token --hostname github.com >/dev/null 2>&1; then
+    note "gh is not signed in to GitHub; run: gh auth login"
+  fi
 
   if plugin_enabled; then ok "plugin $PLUGIN_ID is enabled"; else bad "plugin is not enabled; run: $NAME install"; fi
   if [[ -L $cli_link ]]; then ok "$cli_link"; else note "$cli_link is not linked; run: $NAME install"; fi
@@ -1071,6 +1272,7 @@ cmd_open() {
     --arg newDir "$new_dir" \
     --arg roots "$roots" \
     --arg pins "$([[ -r $pins_file ]] && cat -- "$pins_file" || true)" \
+    --arg git "$([[ -r $git_file ]] && cat -- "$git_file" || true)" \
     --arg temps "$([[ -r $temps_file ]] && cat -- "$temps_file" || true)" \
     '($pins | split("\n") | map(select(length > 0))) as $pinned
     | ($temps | split("\n") | map(select(length > 0) | split("\t")
@@ -1078,6 +1280,11 @@ cmd_open() {
     | $lists + {
       temp: $r.temp,
       trash: $r.trash,
+      git: { status: $r.git.status, fetch: $r.git.fetch,
+             projects: (if $r.git.status then
+               [$git | split("\n")[] | split("\t") | select(length == 4)
+                | { key: .[3], value: { ahead: (.[0] | tonumber? // 0), behind: (.[1] | tonumber? // 0), dirty: (.[2] == "1") } }]
+               | from_entries else {} end) },
       startMode: $r.startMode,
       shortcutModifier: $r.shortcutModifier,
       self: $self,
@@ -1114,7 +1321,7 @@ cmd_open() {
 
 case ${1:-} in
 "" | new) use_user_path live ;;
-run | create | _update) use_user_path ;;
+run | create | clone | _update | _git | _github) use_user_path ;;
 esac
 
 case ${1:-} in
@@ -1125,6 +1332,17 @@ create)
   (($# >= 1)) || die "usage: $NAME create <template> [name] [--ttl=24h] [id=value...]"
   cmd_create "$@"
   ;;
+clone)
+  (($# == 2)) || die "usage: $NAME clone <owner/name>"
+  cmd_clone "$2"
+  ;;
+_git) cmd_git "${2:-}" ;;
+_git-state)
+  shift
+  git_state "$@"
+  ;;
+_git-fetch) git_fetch "$2" ;;
+_github) cmd_github ;;
 _scaffold) cmd_scaffold ;;
 _update) cmd_update ;;
 start-mode) cmd_start_mode "${2:-}" ;;
@@ -1158,7 +1376,7 @@ install) cmd_install ;;
 uninstall) cmd_uninstall ;;
 doctor) cmd_doctor ;;
 *)
-  sed -n '2,18s/^# \{0,1\}//p' "$self" >&2
+  sed -n '2,19s/^# \{0,1\}//p' "$self" >&2
   [[ $1 == -h || $1 == --help || $1 == help ]] || exit 1
   ;;
 esac

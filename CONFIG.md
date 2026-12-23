@@ -20,7 +20,7 @@ Everything `~/.config/oma-project/config.jsonc` accepts, with the possible value
 
 Your file is laid over [`defaults.json`](defaults.json):
 
-- **Objects** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `icons`, `strings`) merge key by key. You write only the keys that change.
+- **Objects** (`appearance`, `colors`, `keys`, `actions`, `agents`, `ides`, `templates`, `newProject`, `tempProject`, `git`, `icons`, `strings`) merge key by key. You write only the keys that change.
 - **Lists** (`projectDirs`, `ignore`, each list of keys, `technologies`): yours replaces the default one whole.
 - **`null`** deletes the default value. Use it to remove an action or an editor.
 - **Unknown keys** at the top level are ignored; `oma-project doctor` points them out.
@@ -47,6 +47,7 @@ If the file is not valid JSON, or a setting has the wrong shape (say `"actions":
 | [`trash`](#trash) | `true` / `false` | `true` |
 | [`newProject`](#newproject) | object | `{ "dir": "", "git": true }` |
 | [`tempProject`](#tempproject) | object | `{ "ttl": "24h", "options": [...], "ask": true }` |
+| [`git`](#git) | object | `{ "status": true, "fetch": true, "fetchEvery": 5 }` |
 | [`templates`](#templates) | object | see [`templates.json`](templates.json) |
 | [`technologies`](#technologies) | list | `[]` |
 | [`icons`](#icons) | object | `{}` |
@@ -230,6 +231,7 @@ Default label: `editor` shows the program it will open (`nvim`, `godot`…); `ag
 | `new` | `n` | Opens the new-project flow with the [`templates`](#templates). Needs no selected project. |
 | `temp` | `N` (Shift+n) | The same flow for a temporary project, which removes itself when its time is up. See [`tempProject`](#tempproject). |
 | `keep` | `K` (Shift+k) | Makes the selected temporary project an ordinary one. Does nothing on a project that does not expire. |
+| `github` | `G` (Shift+g) | Lists the repositories of your `gh` account, newest first; typing filters. `Enter` clones into the folder of [`newProject`](#newproject) in a terminal and opens the project in the editor, or just opens it if one of your projects already has that repository as `origin`. Also `oma-project clone <owner/name>`. |
 
 Giving a built-in action a `command` replaces its behaviour entirely: `editor` stops looking at the technology, `ide` stops showing the picker, `new` stops opening the templates, `pin` stops pinning, `delete` stops asking for confirmation, `config` stops opening the file and `help` stops showing the list.
 
@@ -335,6 +337,23 @@ How it works:
 
 ```jsonc
 "tempProject": { "ttl": "6h", "options": ["1h", "6h", "2d"] },
+```
+
+## `git`
+
+The marks on the right of each project: `●` changes without a commit, `↓3` commits to pull, `↑2` commits to push. A project that is up to date shows none.
+
+| Key | Values | Default | What it changes |
+|---|---|---|---|
+| `status` | `true` / `false` | `true` | `false` shows no marks and runs no git at all. |
+| `fetch` | `true` / `false` | `true` | `false` never asks the remotes: `↓` then counts what your last fetch or pull brought. |
+| `fetchEvery` | minutes | `5` | How long a project is left alone after a fetch, by the launcher or by you. |
+
+- The fetch runs in the background when the launcher opens and never asks for a password: a remote it cannot reach keeps its last known state and is tried again the next time.
+- On a branch that follows none, `↑` counts the commits no remote has.
+
+```jsonc
+"git": { "fetchEvery": 30 },
 ```
 
 ## `templates`
@@ -535,6 +554,7 @@ Replaces any text of the launcher. The key is the catalog's ([`i18n/en.json`](i1
 | `notify.badName` | Invalid project name; `%1` is the name. |
 | `notify.noSkeleton` | A skeleton folder is missing; `%1` is its name. |
 | `notify.newFailed` | Creation failed; `%1` is the project. |
+| `github.*`, `hint.clone`, `ago.*` | List of GitHub repositories: header, messages, marks, footer and how long ago each one changed (`%1` is the number). |
 
 ## Environment variables
 

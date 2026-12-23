@@ -18,7 +18,7 @@ omarchy plugin add https://github.com/AldoHassiel/oma-project.git --enable
 oma-project setup                                                    # asigna SUPER + ALT + P
 ```
 
-Necesita `jq`, que Omarchy ya trae. `lazygit` solo hace falta para su atajo.
+Necesita `jq`, que Omarchy ya trae. `lazygit` solo hace falta para su atajo, y `gh` (con la sesión iniciada con `gh auth login`) para tus repositorios de GitHub.
 
 Desde una copia del repositorio: `bin/oma-project install && oma-project setup`.
 
@@ -36,6 +36,7 @@ Desde una copia del repositorio: `bin/oma-project install && oma-project setup`.
 | `n` | Proyecto nuevo desde una plantilla |
 | `N` | Proyecto temporal: como `n`, pero se borra solo (a las 24 h por defecto) |
 | `K` | Conservar un proyecto temporal |
+| `G` | Tus repositorios de GitHub: clonar uno, o abrirlo si ya lo tienes |
 | `p` | Fijar o soltar el proyecto; los fijados van primero |
 | `d` | Borrar el proyecto (a la papelera), tras escribir su nombre |
 | `r` / `R` | Carpeta de proyectos en una terminal / en el gestor de archivos |
@@ -48,6 +49,20 @@ Desde una copia del repositorio: `bin/oma-project install && oma-project setup`.
 El pie solo muestra los atajos esenciales; `?` abre la lista completa, y desde ella `Enter` ejecuta el que elijas.
 
 El lanzador se abre en modo búsqueda: lo que escribes filtra la lista y `Enter` abre el proyecto. Los atajos de una letra se usan tras pulsar `Esc`, o directamente con `Alt` (`Alt+t`, `Alt+n`). Si prefieres que se abra con los atajos activos, pon `"startMode": "shortcuts"` o cámbialo desde la lista de `?`. La tecla de lanzamiento también lo cierra.
+
+## Git y GitHub
+
+Cada proyecto muestra a la derecha lo que tiene pendiente, y nada si está al día:
+
+| Marca | Significado |
+| --- | --- |
+| `●` | Cambios sin commit |
+| `↓3` | 3 commits por traer |
+| `↑2` | 2 commits sin subir |
+
+El lanzador se abre al instante con el último estado conocido y lo actualiza mientras está abierto. La consulta a los remotos es un `git fetch` en segundo plano: nunca cambia tu rama ni tus archivos.
+
+`G` lista los repositorios que ve tu cuenta de `gh`, los tuyos y los de tus organizaciones y colaboraciones. `Enter` clona el seleccionado en tu carpeta de proyectos y lo abre en el editor.
 
 ## Ajustes
 
@@ -101,6 +116,7 @@ El archivo contiene solo lo que quieras distinto; lo demás conserva su valor po
 | `agents` | Agentes que ofrece «otro agente»; trae los 24 de Omarchy. Ver [CONFIG.es.md](CONFIG.es.md#agents). |
 | `trash` | `true` (por defecto) manda los proyectos borrados a la papelera; `false` los borra definitivamente. |
 | `tempProject` | Cuánto duran los proyectos temporales (`N`): `{ "ttl": "24h" }`. Ver [CONFIG.es.md](CONFIG.es.md#tempproject). |
+| `git` | Marcas de lo que cada proyecto tiene por traer, subir o confirmar: `{ "status": true, "fetch": true, "fetchEvery": 5 }`. Ver [CONFIG.es.md](CONFIG.es.md#git). |
 | `templates`, `newProject` | Plantillas para proyectos nuevos; ver abajo. |
 | `technologies`, `icons` | Detección de tecnologías; ver abajo. |
 | `strings` | Cambia cualquier texto del lanzador, por su clave en [`i18n/es.json`](i18n/es.json). |
@@ -109,7 +125,7 @@ Las teclas se escriben `t`, `Return`, `Escape`, `Tab`, `Space`, `F2`, `Ctrl+p`, 
 
 ### Acciones
 
-Las acciones incluidas son `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `pin`, `delete`, `root-terminal`, `root-files`, `config` y `help`. En cualquiera puedes poner `key` (una tecla o una lista), `label`, `footer: false` para ocultar su ayuda o `enabled: false` para desactivarla.
+Las acciones incluidas son `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `github`, `pin`, `delete`, `root-terminal`, `root-files`, `config` y `help`. En cualquiera puedes poner `key` (una tecla o una lista), `label`, `footer: false` para ocultar su ayuda o `enabled: false` para desactivarla.
 
 Con `command` la acción ejecuta ese comando en su lugar, y así también se añaden acciones nuevas. El comando corre con `bash` en la carpeta del proyecto, con `OMA_PROJECT_PATH` y `OMA_PROJECT_NAME` definidas. Con `"terminal": true` corre dentro de una terminal.
 

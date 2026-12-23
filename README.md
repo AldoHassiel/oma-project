@@ -18,7 +18,7 @@ omarchy plugin add https://github.com/AldoHassiel/oma-project.git --enable
 oma-project setup                                                    # binds SUPER + ALT + P
 ```
 
-Needs `jq`, which Omarchy ships. `lazygit` is only needed for its shortcut.
+Needs `jq`, which Omarchy ships. `lazygit` is only needed for its shortcut, and `gh` (signed in with `gh auth login`) for your GitHub repositories.
 
 From a checkout instead: `bin/oma-project install && oma-project setup`.
 
@@ -36,6 +36,7 @@ From a checkout instead: `bin/oma-project install && oma-project setup`.
 | `n`                             | New project from a template                                        |
 | `N`                             | Temporary project: like `n`, but it removes itself (after 24 h by default) |
 | `K`                             | Keep a temporary project for good                                  |
+| `G`                             | Your GitHub repositories: clone one, or open it if you already have it |
 | `p`                             | Pin or unpin the project; pinned ones come first                   |
 | `d`                             | Delete the project (to the trash), after typing its name           |
 | `r` / `R`                       | Projects folder in a terminal / in the file manager                |
@@ -48,6 +49,20 @@ From a checkout instead: `bin/oma-project install && oma-project setup`.
 The footer shows only the essential shortcuts; `?` opens the full list, and `Enter` there runs the one you pick.
 
 The launcher opens in search mode: what you type filters the list and `Enter` opens the project. One-letter shortcuts are used after pressing `Esc`, or straight away with `Alt` (`Alt+t`, `Alt+n`). If you would rather it opened with the shortcuts live, set `"startMode": "shortcuts"` or switch it from the `?` list. The launch key also closes it.
+
+## Git and GitHub
+
+Each project shows on the right what is pending, and nothing when it is up to date:
+
+| Mark | Meaning |
+| ---- | ------- |
+| `●`  | Changes without a commit |
+| `↓3` | 3 commits to pull |
+| `↑2` | 2 commits to push |
+
+The launcher opens at once with the last known state and refreshes it while it is open. Asking the remotes is a `git fetch` in the background: it never changes your branch or your files.
+
+`G` lists the repositories your `gh` account can see, yours and those of your organizations and collaborations. `Enter` clones the selected one into your projects folder and opens it in the editor.
 
 ## Settings
 
@@ -106,6 +121,7 @@ The file holds only what you want different; the rest keeps its default. It live
 | `agents`                  | Agents offered by "other agent"; ships Omarchy's 24. See [CONFIG.md](CONFIG.md#agents).                                                                                                                                                                                       |
 | `trash`                   | `true` (the default) sends deleted projects to the trash; `false` deletes them for good.                                                                                                                                                                                      |
 | `tempProject`             | How long temporary projects (`N`) last: `{ "ttl": "24h" }`. See [CONFIG.md](CONFIG.md#tempproject). |
+| `git`                     | Marks for what each project has to pull, push or commit: `{ "status": true, "fetch": true, "fetchEvery": 5 }`. See [CONFIG.md](CONFIG.md#git). |
 | `templates`, `newProject` | Templates for new projects; see below.                                                                                                                                                                                                                                        |
 | `technologies`, `icons`   | Technology detection; see below.                                                                                                                                                                                                                                              |
 | `strings`                 | Replace any text of the launcher, by its key in [`i18n/en.json`](i18n/en.json).                                                                                                                                                                                               |
@@ -114,7 +130,7 @@ Keys are written as `t`, `Return`, `Escape`, `Tab`, `Space`, `F2`, `Ctrl+p`, `Al
 
 ### Actions
 
-The built-in actions are `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `pin`, `delete`, `root-terminal`, `root-files`, `config` and `help`. For any of them you can set `key` (one or a list), `label`, `footer: false` to hide its hint, or `enabled: false` to turn it off.
+The built-in actions are `editor`, `terminal`, `files`, `ide`, `agent`, `agents`, `lazygit`, `new`, `github`, `pin`, `delete`, `root-terminal`, `root-files`, `config` and `help`. For any of them you can set `key` (one or a list), `label`, `footer: false` to hide its hint, or `enabled: false` to turn it off.
 
 Give an action a `command` to make it run that instead, and add new actions the same way. The command runs through `bash` in the project folder, with `OMA_PROJECT_PATH` and `OMA_PROJECT_NAME` set. With `"terminal": true` it runs inside a terminal.
 

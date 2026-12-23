@@ -4,6 +4,7 @@
 // the defaults and translated (see lib/resolve.jq), so this file only draws
 // and dispatches keys. Each action is handed back to `oma-project run ...`.
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 import qs.Commons
@@ -80,6 +81,18 @@ Item {
   readonly property var question: mode === "new-ask" && newTemplate ? newTemplate.ask[askIndex] : null
   readonly property string newPath: String(payload.newDir || "") + "/" + newName
 
+  // What each project has to pull, push and commit, by path: the last known
+  // state, then what `_git` finds while the launcher is open. Kept apart from
+  // the projects so that an answer redraws a mark and not the whole list.
+  property var gitState: ({})
+
+  // "github": pick a repository of the user's GitHub account to clone.
+  property var githubRepos: []
+  property bool githubLoaded: false
+  property string githubError: ""
+  property string githubFilter: ""
+  readonly property var githubRows: filterRepos(githubFilter)
+
   // How the launcher opens: typing searches ("search"), or keys are shortcuts
   // ("shortcuts"). The "?" list can switch it, which also rewrites the config.
   property string startMode: "search"
@@ -105,6 +118,7 @@ Item {
       return { name: shortPath(path), glyph: String.fromCodePoint(0xF024B), path: path }
     })
     if (mode === "new") return filteredTemplates
+    if (mode === "github") return githubRows
     if (mode === "new-name" || mode === "delete") return []
     if (mode === "new-ask") return question ? question.options.map(function(o) { return { name: o.label } }) : []
     if (mode === "new-ttl") return ttlOptions.map(function(o) {
@@ -113,7 +127,7 @@ Item {
     return filtered
   }
   // Lists that are not the projects or the IDEs share one cursor.
-  readonly property bool picking: creating || mode === "root" || mode === "help" || mode === "agent"
+  readonly property bool picking: creating || mode === "root" || mode === "help" || mode === "agent" || mode === "github"
   readonly property int currentIndex: mode === "ide" ? ideIndex : (picking ? pickIndex : projectIndex)
   // Lists chosen by number as well as with the cursor.
   readonly property bool numbered: mode === "ide" || mode === "new-ask" || mode === "new-ttl" || mode === "root" || mode === "agent"
@@ -231,6 +245,8 @@ Item {
       if (listed[i].pinned) pins[listed[i].path] = true
     root.pinned = pins
     root.kept = ({})
+    root.gitState = root.payload.git ? root.payload.git.projects || ({}) : ({})
+    root.refreshGit()
     root.pointerX = -1
     root.pointerY = -1
     root.pointerArmed = false
@@ -310,6 +326,182 @@ Item {
     // A temporary project always says how long it has left.
     var left = timeLeft(p)
     return left ? (text ? text + "  ·  " + left : left) : text
+  }
+
+  // --- Git ---------------------------------------------------------------------
+
+  // The state on disk is read again every time; the remotes are asked in a run
+  // of its own, left to finish if the launcher is closed meanwhile.
+  property bool gitAgain: false
+  function refreshGit() {
+    var git = payload.git || ({})
+    if (!git.status) return
+    if (gitStatus.running) root.gitAgain = true
+    else gitStatus.running = true
+    if (git.fetch) gitFetch.running = true
+  }
+
+  // "ahead <tab> behind <tab> dirty <tab> path"
+  function readGit(line) {
+    var parts = String(line).split("\t")
+    if (parts.length !== 4 || !(payload.git && payload.git.status)) return
+    var all = Object.assign({}, gitState)
+    all[parts[3]] = { ahead: Number(parts[0]), behind: Number(parts[1]), dirty: parts[2] === "1" }
+    root.gitState = all
+  }
+
+  // Nothing at all for a project that is up to date.
+  function gitMarks(path) {
+    var state = gitState[path]
+    if (!state) return ""
+    var marks = []
+    if (state.dirty) marks.push("●")
+    if (state.behind) marks.push("↓" + state.behind)
+    if (state.ahead) marks.push("↑" + state.ahead)
+    return marks.join(" ")
+  }
+
+  Process {
+    id: gitStatus
+    command: [String(root.payload.self || "true"), "_git", "status"]
+    stdout: SplitParser { onRead: function(line) { root.readGit(line) } }
+    onExited: {
+      if (!root.gitAgain) return
+      root.gitAgain = false
+      Qt.callLater(function() { gitStatus.running = true })
+    }
+  }
+
+  Process {
+    id: gitFetch
+    command: [String(root.payload.self || "true"), "_git", "fetch"]
+    stdout: SplitParser { onRead: function(line) { root.readGit(line) } }
+  }
+
+  // --- GitHub --------------------------------------------------------------------
+
+  function startGithub() {
+    root.githubRepos = []
+    root.githubLoaded = false
+    root.githubError = ""
+    root.githubFilter = ""
+    root.pickIndex = 0
+    root.mode = "github"
+    githubList.running = true
+  }
+
+  // The saved list arrives first and the fresh one after it. The cursor stays on
+  // the repository it was on, and an unchanged list is not drawn again.
+  function readGithub(line) {
+    var data = {}
+    try {
+      data = JSON.parse(line)
+    } catch (e) {
+      return
+    }
+    if (data.error) {
+      if (data.error === "auth") root.githubRepos = []
+      root.githubError = data.error
+      root.githubLoaded = true
+      return
+    }
+    if (JSON.stringify(data.repos) !== JSON.stringify(githubRepos)) {
+      var current = mode === "github" && pickIndex > 0 ? githubRows[pickIndex] : null
+      root.quietPointer()
+      root.githubRepos = data.repos
+      if (mode === "github") {
+        var at = 0
+        for (var i = 0; current && i < githubRows.length; i++)
+          if (githubRows[i].repo === current.repo) at = i
+        root.pickIndex = at
+        Qt.callLater(function() { resultList.positionViewAtIndex(root.pickIndex, ListView.Contain) })
+      }
+    }
+    if (!data.cached || data.repos.length) root.githubLoaded = true
+  }
+
+  Process {
+    id: githubList
+    command: [String(root.payload.self || "true"), "_github"]
+    stdout: SplitParser { onRead: function(line) { root.readGithub(line) } }
+    onExited: {
+      if (root.githubLoaded) return
+      root.githubError = "failed"
+      root.githubLoaded = true
+    }
+  }
+
+  function filterRepos(query) {
+    query = fold(query).trim()
+    var ranked = []
+    for (var i = 0; i < githubRepos.length; i++) {
+      var r = githubRepos[i]
+      var cut = r.repo.indexOf("/")
+      var owner = r.repo.slice(0, cut), name = r.repo.slice(cut + 1)
+      var s = query ? Math.max(score(name, query), score(r.repo, query) > 1 ? 1 : 0) : 1
+      if (s === 0) continue
+      var when = ago(r.pushed)
+      ranked.push({ score: s, order: i, row: {
+        name: name, repo: r.repo, path: r.path, glyph: String.fromCodePoint(0xF02A4),
+        detail: when ? owner + "  ·  " + when : owner,
+        mark: r.path ? tr("github.local") : (r.private ? tr("github.private") : "")
+      } })
+    }
+    ranked.sort(function(a, b) { return b.score - a.score || a.order - b.order })
+    return ranked.map(function(r) { return r.row })
+  }
+
+  function ago(date) {
+    var then = new Date(date)
+    if (!date || isNaN(then.getTime())) return ""
+    var now = new Date()
+    // Calendar days, so that last night is "yesterday".
+    var days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      - new Date(then.getFullYear(), then.getMonth(), then.getDate())) / 86400000)
+    if (days <= 0) return tr("ago.today")
+    if (days === 1) return tr("ago.yesterday")
+    if (days < 30) return tr("ago.days", days)
+    var months = Math.floor(days / 30.44)
+    if (months < 2) return tr("ago.month")
+    if (months < 12) return tr("ago.months", months)
+    var years = Math.floor(days / 365.25)
+    return years < 2 ? tr("ago.year") : tr("ago.years", years)
+  }
+
+  // Clones it, or opens it if it already is on this computer.
+  function chooseRepo(index) {
+    var r = githubRows[index]
+    if (!r) return
+    if (!r.path) {
+      root.dismiss()
+      Quickshell.execDetached([root.payload.self, "clone", r.repo])
+      return
+    }
+    var tech = ""
+    for (var i = 0; i < projects.length; i++)
+      if (projects[i].path === r.path) tech = projects[i].detail
+    root.run("editor", r.path, tech)
+  }
+
+  function setGithubFilter(text) {
+    root.githubFilter = text
+    root.pickIndex = 0
+  }
+
+  function handleGithubKey(press) {
+    var specs = press.specs
+    if (press.typed) root.setGithubFilter(githubFilter + press.text)
+    else if (specs.indexOf("backspace") >= 0) root.setGithubFilter(githubFilter.slice(0, -1))
+    else if (pressed("clearSearch", specs)) root.setGithubFilter("")
+    else if (pressed("up", specs)) root.move(-1)
+    else if (pressed("down", specs)) root.move(1)
+    else if (pressed("pageUp", specs)) root.move(-root.maxRows)
+    else if (pressed("pageDown", specs)) root.move(root.maxRows)
+    else if (specs.indexOf("return") >= 0) root.chooseRepo(root.pickIndex)
+    else if (pressed("close", specs)) {
+      if (githubFilter) root.setGithubFilter("")
+      else root.mode = "nav"
+    }
   }
 
   // --- Temporary projects ------------------------------------------------------
@@ -562,6 +754,10 @@ Item {
     if (mode === "new") return [
       ["↵", tr("hint.choose")], ["↑↓", tr("hint.move")], [backKey, tr("hint.back")]
     ]
+    if (mode === "github") {
+      var picked = githubRows[pickIndex]
+      return [["↵", tr(picked && picked.path ? "hint.open" : "hint.clone")], ["↑↓", tr("hint.move")], [backKey, tr("hint.back")]]
+    }
     if (mode === "new-name") return [
       ["↵", tr(newTemplate && remainingQuestions(0) < 0 && !(newTemp && askTtl) ? "hint.create" : "hint.continue")],
       [backKey, tr("hint.back")]
@@ -791,6 +987,7 @@ Item {
     var builtin = !(action && action.command)
     if (id === "new" && builtin) return root.startNew(false)
     if (id === "temp" && builtin) return root.startNew(true)
+    if (id === "github" && builtin) return root.startGithub()
     if (id === "help" && builtin) {
       root.pickIndex = 0
       root.mode = "help"
@@ -938,6 +1135,8 @@ Item {
       root.openRoot(index)
     } else if (root.mode === "agent") {
       root.openAgent(index)
+    } else if (root.mode === "github") {
+      root.chooseRepo(index)
     } else if (root.mode === "help") {
       root.runHelp(index)
     } else {
@@ -968,6 +1167,7 @@ Item {
   onModeChanged: root.quietPointer()
   onFilterTextChanged: root.quietPointer()
   onTemplateFilterChanged: root.quietPointer()
+  onGithubFilterChanged: root.quietPointer()
   onPinnedChanged: root.quietPointer()
   onStartModeChanged: root.quietPointer()
   // Called whenever a list is about to be rebuilt in place (filtering, pinning):
@@ -1010,6 +1210,7 @@ Item {
     if (root.mode === "root") return root.handlePickKey(press, root.openRoot)
     if (root.mode === "agent") return root.handlePickKey(press, root.openAgent)
     if (root.mode === "help") return root.handleHelpKey(press)
+    if (root.mode === "github") return root.handleGithubKey(press)
 
     // While searching, plain characters are text, whatever they are bound to.
     if (root.mode === "search" && press.typed) return root.setFilter(root.filterText + press.text)
@@ -1131,10 +1332,11 @@ Item {
               if (root.mode === "root") return root.tr("root.title")
               if (root.mode === "agent") return root.tr("agents.title", root.agentProject ? root.agentProject.name : "")
               if (root.mode === "help") return root.tr("help.title")
+              if (root.mode === "github") return root.githubFilter ? root.githubFilter + "▏" : "▏" + root.tr("github.title")
               return root.filterText || root.tr("placeholder")
             }
             color: root.foreground
-            opacity: ((root.mode === "nav" || root.mode === "search") && !root.filterText) || (root.mode === "new" && !root.templateFilter) ? 0.58 : 1
+            opacity: ((root.mode === "nav" || root.mode === "search") && !root.filterText) || (root.mode === "new" && !root.templateFilter) || (root.mode === "github" && !root.githubFilter) ? 0.58 : 1
             font.family: root.fontFamily
             font.pixelSize: root.px(Style.font.heading)
             elide: Text.ElideLeft
@@ -1145,8 +1347,12 @@ Item {
             textFormat: Text.PlainText
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: (root.mode === "nav" || root.mode === "search") && root.look.showCounter !== false
-            text: root.filtered.length + "/" + root.projects.length
+            visible: (root.mode === "nav" || root.mode === "search" || (root.mode === "github" && root.githubRepos.length > 0)) && root.look.showCounter !== false
+            text: {
+              if (root.mode !== "github") return root.filtered.length + "/" + root.projects.length
+              var count = root.githubRows.length + "/" + root.githubRepos.length
+              return root.githubError ? root.tr("github.offline") + "  ·  " + count : count
+            }
             color: root.foreground
             opacity: 0.45
             font.family: root.fontFamily
@@ -1240,8 +1446,11 @@ Item {
                 text: {
                   if (root.mode === "help") return row.modelData.keys
                   if (root.numbered) return row.index < 9 ? String(row.index + 1) : ""
-                  if (!root.picking && root.pinned[row.modelData.path]) return String.fromCodePoint(0xF0403)
-                  return ""
+                  if (root.mode === "github") return row.modelData.mark
+                  if (root.picking) return ""
+                  var marks = root.gitMarks(row.modelData.path)
+                  if (!root.pinned[row.modelData.path]) return marks
+                  return (marks ? marks + "  " : "") + String.fromCodePoint(0xF0403)
                 }
                 color: root.foreground
                 opacity: root.mode === "help" ? 0.85 : 0.45
@@ -1275,6 +1484,11 @@ Item {
                 return root.newName ? root.shortPath(root.newPath) : root.tr("new.nameHint")
               }
               if (root.mode === "new") return root.templates.length ? root.tr("empty", root.templateFilter) : root.tr("new.none")
+              if (root.mode === "github") {
+                if (root.githubRepos.length) return root.tr("empty", root.githubFilter)
+                if (root.githubError) return root.tr("github." + root.githubError)
+                return root.tr(root.githubLoaded ? "github.none" : "github.loading")
+              }
               return root.tr("empty", root.filterText)
             }
             color: root.foreground
